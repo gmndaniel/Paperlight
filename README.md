@@ -10,6 +10,10 @@ A lightweight, offline PDF editor for Windows x64. Add English and Hebrew text, 
 
 PDFium archive SHA-256 is `7AF887B8D1644395B5B2F536C67E58C8901E6CD5D3AE78B6D1AA94E6CB92017F`.
 
+## Signatures
+
+Choose **Signature → Import** to add a saved signature. Turn on **Remove white background** to preview transparency before saving. Turning it off restores the original preview.
+
 ## Printing
 
 Choose **Print** or press **Ctrl+P** to open one window with printer settings and a live preview. Select the printer, paper size, orientation, color mode, copies, margins, and pages. The preview includes annotations and rotations. Two-sided printing and paper source options depend on the printer. Paperlight respects PDF print permissions.
