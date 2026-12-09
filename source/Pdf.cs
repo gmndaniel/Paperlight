@@ -12,6 +12,7 @@ namespace PaperlightNative {
   [DllImport(D)] public static extern IntPtr FPDF_LoadMemDocument64(IntPtr data,UIntPtr size,string password);
   [DllImport(D)] public static extern uint FPDF_GetLastError();
   [DllImport(D)] public static extern int FPDF_GetPageCount(IntPtr doc);
+  [DllImport(D)] public static extern uint FPDF_GetDocUserPermissions(IntPtr doc);
   [DllImport(D)] public static extern int FPDF_GetSecurityHandlerRevision(IntPtr doc);
   [DllImport(D)] public static extern int FPDF_GetFormType(IntPtr doc);
   [DllImport(D)] public static extern IntPtr FPDF_CreateNewDocument();
@@ -50,12 +51,20 @@ namespace PaperlightNative {
   [StructLayout(LayoutKind.Sequential)] public struct Writer {public int version;public IntPtr callback;}
   [DllImport(D)] public static extern int FPDF_SaveAsCopy(IntPtr doc,ref Writer writer,uint flags);
   static Pdf(){FPDF_InitLibrary();}
-  public static Bitmap Render(IntPtr page,int rotation,int width,int height,IntPtr form=default(IntPtr)) {
+  public static IntPtr CreateForm(IntPtr document,out IntPtr info) {
+   info=Marshal.AllocHGlobal(512);
+   Marshal.Copy(new byte[512],0,info,512);
+   Marshal.WriteInt32(info,1);
+   return FPDFDOC_InitFormFillEnvironment(document,info);
+  }
+  public static Bitmap Render(IntPtr page,int rotation,int width,int height,IntPtr form=default(IntPtr),bool printing=false) {
+   const int Printing=0x800;
+   int flags=printing?1|Printing:1|2;
    var image=new Bitmap(width,height,PixelFormat.Format32bppArgb);
    using(var g=Graphics.FromImage(image))g.Clear(Color.White);
    var bits=image.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadWrite,PixelFormat.Format32bppArgb);
    var native=FPDFBitmap_CreateEx(width,height,4,bits.Scan0,bits.Stride);
-   try{FPDF_RenderPageBitmap(native,page,0,0,width,height,rotation,1|2);if(form!=IntPtr.Zero)FPDF_FFLDraw(form,native,page,0,0,width,height,rotation,1|2);}finally{FPDFBitmap_Destroy(native);image.UnlockBits(bits);}return image;
+   try{FPDF_RenderPageBitmap(native,page,0,0,width,height,rotation,flags);if(form!=IntPtr.Zero)FPDF_FFLDraw(form,native,page,0,0,width,height,rotation,flags);}finally{FPDFBitmap_Destroy(native);image.UnlockBits(bits);}return image;
   }
   public static byte[] Save(IntPtr doc){using(var stream=new MemoryStream()){
    WriteBlock callback=delegate(IntPtr self,IntPtr data,uint size){try{var bytes=new byte[size];Marshal.Copy(data,bytes,0,(int)size);stream.Write(bytes,0,bytes.Length);return 1;}catch{return 0;}};
@@ -65,14 +74,19 @@ namespace PaperlightNative {
  }
  sealed class PdfSource:IDisposable {
   public byte[] Bytes; public IntPtr Handle;GCHandle pin;public int Count; public bool ReadOnly { get; private set; }
+  public int PrintDpi { get; private set; }
   public PdfSource(byte[] bytes){Bytes=bytes;pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);Handle=Pdf.FPDF_LoadMemDocument64(pin.AddrOfPinnedObject(),(UIntPtr)bytes.Length,null);if(Handle==IntPtr.Zero){
     pin.Free();
     uint error=Pdf.FPDF_GetLastError();
     if(error==4)throw new IOException("This PDF requires a password. Open an unlocked copy in Paperlight.");
     throw new IOException("Cannot open PDF (error "+error+").");
    }
-   ReadOnly=Pdf.FPDF_GetSecurityHandlerRevision(Handle)>=0;if(Pdf.FPDF_GetFormType(Handle)>1){Dispose();throw new IOException("XFA forms are not supported. Export a standard PDF first.");}Count=Pdf.FPDF_GetPageCount(Handle);}
+   int revision=Pdf.FPDF_GetSecurityHandlerRevision(Handle);
+   ReadOnly=revision>=0;
+   const uint PrintAllowed=1u<<2, HighQualityPrintAllowed=1u<<11;
+   uint permissions=Pdf.FPDF_GetDocUserPermissions(Handle);
+   if(!ReadOnly||(permissions&PrintAllowed)!=0)
+    PrintDpi=revision>=3&&(permissions&HighQualityPrintAllowed)==0?150:300;if(Pdf.FPDF_GetFormType(Handle)>1){Dispose();throw new IOException("XFA forms are not supported. Export a standard PDF first.");}Count=Pdf.FPDF_GetPageCount(Handle);}
   public void Dispose(){if(Handle!=IntPtr.Zero){Pdf.FPDF_CloseDocument(Handle);Handle=IntPtr.Zero;pin.Free();}}
  }
 }
-

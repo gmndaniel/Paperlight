@@ -10,6 +10,10 @@ A lightweight, offline PDF editor for Windows x64. Add English and Hebrew text, 
 
 PDFium archive SHA-256 is `7AF887B8D1644395B5B2F536C67E58C8901E6CD5D3AE78B6D1AA94E6CB92017F`.
 
+## Printing
+
+Choose **Print** or press **Ctrl+P** to open one window with printer settings and a live preview. Select the printer, paper size, orientation, color mode, copies, margins, and pages. The preview includes annotations and rotations. Two-sided printing and paper source options depend on the printer. Paperlight respects PDF print permissions.
+
 ## Saving PDFs
 
 Save As opens the Windows file picker first. Saved additions are flattened into the PDF, and original PDF text stays selectable. Use the Rotate Left and Rotate Right buttons next to Pages to turn the current page. Protected PDFs that open without a password are read-only in Paperlight and support on-screen rotation. Editing, copying, and saving are disabled for these files. Password-required PDFs need an unlocked copy. XFA forms are unsupported.
