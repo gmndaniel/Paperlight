@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -64,8 +64,14 @@ namespace PaperlightNative {
   }}
  }
  sealed class PdfSource:IDisposable {
-  public byte[] Bytes; public IntPtr Handle;GCHandle pin;public int Count;
-  public PdfSource(byte[] bytes){Bytes=bytes;pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);Handle=Pdf.FPDF_LoadMemDocument64(pin.AddrOfPinnedObject(),(UIntPtr)bytes.Length,null);if(Handle==IntPtr.Zero){pin.Free();throw new IOException("Cannot open PDF (error "+Pdf.FPDF_GetLastError()+"). Use an unlocked, valid PDF.");}if(Pdf.FPDF_GetSecurityHandlerRevision(Handle)>=0){Dispose();throw new IOException("Open an unlocked copy of this PDF to edit it.");}if(Pdf.FPDF_GetFormType(Handle)>1){Dispose();throw new IOException("XFA forms are not supported. Export a standard PDF first.");}Count=Pdf.FPDF_GetPageCount(Handle);}
+  public byte[] Bytes; public IntPtr Handle;GCHandle pin;public int Count; public bool ReadOnly { get; private set; }
+  public PdfSource(byte[] bytes){Bytes=bytes;pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);Handle=Pdf.FPDF_LoadMemDocument64(pin.AddrOfPinnedObject(),(UIntPtr)bytes.Length,null);if(Handle==IntPtr.Zero){
+    pin.Free();
+    uint error=Pdf.FPDF_GetLastError();
+    if(error==4)throw new IOException("This PDF requires a password. Open an unlocked copy in Paperlight.");
+    throw new IOException("Cannot open PDF (error "+error+").");
+   }
+   ReadOnly=Pdf.FPDF_GetSecurityHandlerRevision(Handle)>=0;if(Pdf.FPDF_GetFormType(Handle)>1){Dispose();throw new IOException("XFA forms are not supported. Export a standard PDF first.");}Count=Pdf.FPDF_GetPageCount(Handle);}
   public void Dispose(){if(Handle!=IntPtr.Zero){Pdf.FPDF_CloseDocument(Handle);Handle=IntPtr.Zero;pin.Free();}}
  }
 }

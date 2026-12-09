@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -8,6 +8,12 @@ namespace PaperlightNative {
   public static GraphicsPath Round(RectangleF r,float radius){var p=new GraphicsPath();float d=radius*2;p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}
   public static void Icon(Graphics g,string name,RectangleF r,Color color){var s=g.Save();g.TranslateTransform(r.X,r.Y);g.ScaleTransform(r.Width/24,r.Height/24);using(var p=new Pen(color,1.65f)){p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
    switch(name){
+    case "Rotate left":
+    case "Rotate right":
+     if(name=="Rotate left"){g.TranslateTransform(24,0);g.ScaleTransform(-1,1);}
+     g.DrawArc(p,4,4,16,16,30,300);
+     g.DrawLines(p,new[]{new PointF(19,3),new PointF(19,8),new PointF(14,8)});
+     break;
     case "About":g.DrawEllipse(p,3,3,18,18);g.DrawLine(p,12,11,12,17);g.DrawLine(p,12,7,12,7.6f);break;
     case "Close":g.DrawLine(p,6,6,18,18);g.DrawLine(p,18,6,6,18);break;
     case "Select":g.DrawPolygon(p,new[]{new PointF(5,3),new PointF(19,13),new PointF(12,14),new PointF(9,21)});break;
@@ -64,4 +70,3 @@ namespace PaperlightNative {
  }
 
 }
-

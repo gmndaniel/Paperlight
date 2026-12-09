@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -46,16 +46,20 @@ namespace PaperlightNative {
  sealed class Document:IDisposable {
   public List<PdfSource> Sources=new List<PdfSource>();public List<Sheet> Pages=new List<Sheet>();
   public string Input,Output,Saved="";Stack<string> undo=new Stack<string>(),redo=new Stack<string>();
-  public string Snapshot(){return Json.Write(Pages);} public bool Dirty{get{return Snapshot()!=Saved;}}
+  public string Snapshot(){return Json.Write(Pages);} public bool ReadOnly{get{return Sources[0].ReadOnly;}} public bool Dirty{get{return !ReadOnly&&Snapshot()!=Saved;}}
   public Document(string path){Input=path;var s=new PdfSource(File.ReadAllBytes(path));Sources.Add(s);for(int i=0;i<s.Count;i++)Pages.Add(new Sheet{Index=i});if(Pages.Count==0)throw new IOException("This PDF has no pages.");Saved=Snapshot();}
   public void Before(){undo.Push(Snapshot());redo.Clear();if(undo.Count>45)undo=new Stack<string>(undo.Take(45).Reverse());}
   public bool Undo(bool forward){var from=forward?redo:undo;var to=forward?undo:redo;if(from.Count==0)return false;to.Push(Snapshot());Pages=Json.Read<List<Sheet>>(from.Pop());return true;}
   public SizeF Size(int index){var s=Pages[index];var p=Pdf.FPDF_LoadPage(Sources[s.Source].Handle,s.Index);try{float w=Pdf.FPDF_GetPageWidthF(p),h=Pdf.FPDF_GetPageHeightF(p);return s.Rotation%2==0?new SizeF(w,h):new SizeF(h,w);}finally{Pdf.FPDF_ClosePage(p);}}
-  public void Merge(string path,int at){var s=new PdfSource(File.ReadAllBytes(path));Before();int id=Sources.Count;Sources.Add(s);Pages.InsertRange(at,Enumerable.Range(0,s.Count).Select(i=>new Sheet{Source=id,Index=i}));}
+  public void Merge(string path,int at){if(ReadOnly)throw new IOException("This document is read-only.");
+   var s=new PdfSource(File.ReadAllBytes(path));
+   if(s.ReadOnly){s.Dispose();throw new IOException("Protected PDFs can be viewed in Paperlight but cannot be merged.");}
+   Before();int id=Sources.Count;Sources.Add(s);Pages.InsertRange(at,Enumerable.Range(0,s.Count).Select(i=>new Sheet{Source=id,Index=i}));}
   public void Rotate(int index,int dir){Before();var size=Size(index);var sheet=Pages[index];foreach(var m in sheet.Marks){float cx=m.X+m.W/2,cy=m.Y+m.H/2;m.X=(dir>0?size.Height-cy:cy)-m.W/2;m.Y=(dir>0?cx:size.Width-cx)-m.H/2;m.Angle=(m.Angle+(dir>0?90:270))%360;}sheet.Rotation=(sheet.Rotation+(dir>0?1:3))%4;}
   public static int[] Ranges(string s,int count){var result=new SortedSet<int>();foreach(var part in s.Split(',')){var t=part.Trim().Split('-');int a=int.Parse(t[0]),b=t.Length==1?a:int.Parse(t[1]);if(t.Length>2||a<1||b<a||b>count)throw new Exception("Use page numbers from 1 to "+count+", for example 1,3-5.");for(int i=a;i<=b;i++)result.Add(i-1);}if(result.Count==0)throw new Exception("Choose at least one page.");return result.ToArray();}
   public void Delete(int[] indexes){if(indexes.Length>=Pages.Count)throw new Exception("Keep at least one page.");Before();foreach(int i in indexes.OrderByDescending(x=>x))Pages.RemoveAt(i);}
   public void Export(string path,int[] indexes){
+   if(ReadOnly)throw new IOException("Protected PDFs are read-only in Paperlight.");
    // Clone the original catalog so original form fields and metadata survive.
    using(var dest=new PdfSource(Sources[0].Bytes)){
     var wanted=indexes.Select(i=>Pages[i]).ToList();var originals=new HashSet<int>(wanted.Where(p=>p.Source==0).Select(p=>p.Index));
