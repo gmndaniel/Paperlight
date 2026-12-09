@@ -14,6 +14,12 @@ PDFium archive SHA-256 is `7AF887B8D1644395B5B2F536C67E58C8901E6CD5D3AE78B6D1AA9
 
 Choose **Print** or press **Ctrl+P** to open one window with printer settings and a live preview. Select the printer, paper size, orientation, color mode, copies, margins, and pages. The preview includes annotations and rotations. Two-sided printing and paper source options depend on the printer. Paperlight respects PDF print permissions.
 
+## Updates
+
+Choose **About → Update** to check GitHub for a newer stable Windows release. Paperlight verifies the downloaded ZIP against GitHub’s SHA-256 digest before installing it. Save or discard any open edits when prompted.
+
+Set `source/version.txt` to the release version before building. For a tag such as `v3.2.1`, upload `Paperlight-3.2.1-Windows-x64.zip` with a `Paperlight/` folder containing the executable, configuration, icon, PDFium DLL, README, and license notices. The tag and executable version must match.
+
 ## Saving PDFs
 
 Save As opens the Windows file picker first. Saved additions are flattened into the PDF, and original PDF text stays selectable. Use the Rotate Left and Rotate Right buttons next to Pages to turn the current page. Protected PDFs that open without a password are read-only in Paperlight and support on-screen rotation. Editing, copying, and saving are disabled for these files. Password-required PDFs need an unlocked copy. XFA forms are unsupported.

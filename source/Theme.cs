@@ -25,6 +25,10 @@ namespace PaperlightNative {
     case "Image":g.DrawRectangle(p,3,3,18,18);g.DrawEllipse(p,6,6,4,4);g.DrawLines(p,new[]{new PointF(4,18),new PointF(10,12),new PointF(14,16),new PointF(18,10),new PointF(21,14)});break;
     case "Signature":g.DrawBezier(p,3,16,17,-3,17,7,8,16);g.DrawBezier(p,8,16,3,23,17,6,16,15);g.DrawBezier(p,16,15,18,21,18,12,22,14);g.DrawLine(p,3,21,21,21);break;
     case "Open":g.DrawLines(p,new[]{new PointF(3,9),new PointF(3,5),new PointF(9,5),new PointF(12,8),new PointF(20,8),new PointF(20,10)});g.DrawPolygon(p,new[]{new PointF(3,10),new PointF(22,10),new PointF(18,20),new PointF(3,20)});break;
+    case "Update":
+     g.DrawArc(p,4,4,16,16,20,305);
+     g.DrawLines(p,new[]{new PointF(20,3),new PointF(20,8),new PointF(15,8)});
+     break;
     case "Print":
      g.DrawRectangle(p,7,3,10,5);
      g.DrawLines(p,new[]{new PointF(6,16),new PointF(3,16),new PointF(3,8),new PointF(21,8),new PointF(21,16),new PointF(18,16)});
