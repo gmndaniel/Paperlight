@@ -6,6 +6,7 @@ if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid Paperlight version'}
 $versionSource=[IO.Path]::GetTempFileName()
 try {
     @"
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: System.Reflection.AssemblyVersion("$version.0")]
 [assembly: System.Reflection.AssemblyFileVersion("$version.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
