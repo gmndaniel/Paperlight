@@ -1,0 +1,6 @@
+/Paperlight.exe
+/pdfium.dll
+*.pdb
+.vs/
+bin/
+obj/

@@ -1,0 +1,2 @@
+chromium/8193
+https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8193/pdfium-win-x64.tgz
