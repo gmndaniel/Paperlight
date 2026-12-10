@@ -74,7 +74,7 @@ async function openDocument(message) {
     imageCache.clear(); clearTimeout(historyTimer);
     for(const source of previous)await source.pdf.loadingTask.destroy();
     $('filename').textContent=message.name; $('filename').title=message.path; $('welcome').hidden=true; $('pageWrap').hidden=false; $('documentBar').hidden=false; $('save').disabled=state.readOnly; $('saveAs').disabled=state.readOnly; $('print').disabled=!state.canPrint;
-    for(const id of ['pageNumber','zoom','zoomIn','zoomOut','fit','rotateQuick','rotateQuickLeft','pages'])$(id).disabled=false; $('pageTotal').textContent=state.pdf.numPages; $('pageNumber').max=state.pdf.numPages;
+    for(const id of ['pageNumber','zoom','zoomIn','zoomOut','fit','rotateQuick','rotateQuickLeft'])$(id).disabled=false; $('pageTotal').textContent=state.pdf.numPages; $('pageNumber').max=state.pdf.numPages;
     state.tool='select';await renderPage(); syncPanel(); updateHistory(); dirty();
   } catch(error) {
     const encrypted=/encrypt|password/i.test(error.message);
@@ -90,7 +90,10 @@ async function renderPage() {
     textTask?.cancel();textLayer.replaceChildren();
     const {proxy:page,rotation}=await pageInfo(); if(generation!==renderGeneration)return;
     const base=page.getViewport({scale:1,rotation}); const area=$('canvasArea'), zoom=$('zoom').value;
-    let scale=zoom==='fit'?Math.min((area.clientWidth-66)/base.width,(area.clientHeight-58)/base.height):zoom==='width'?(area.clientWidth-66)/base.width:Number(zoom);
+    const inset=getComputedStyle(area);
+    const width=area.clientWidth-parseFloat(inset.paddingLeft)-parseFloat(inset.paddingRight)-2;
+    const height=area.clientHeight-parseFloat(inset.paddingTop)-parseFloat(inset.paddingBottom)-2;
+    let scale=zoom==='fit'?Math.min(width/base.width,height/base.height):zoom==='width'?width/base.width:Number(zoom);
     scale=Math.max(.1,Math.min(3,scale)); state.viewport=base; state.scale=scale;
     const viewport=page.getViewport({scale,rotation}); const ratio=Math.min(devicePixelRatio||1,2,8192/Math.max(viewport.width,viewport.height));
     const wrap=$('pageWrap');wrap.style.setProperty('--scale-factor',scale);wrap.style.setProperty('--total-scale-factor',scale*page.userUnit);wrap.style.setProperty('--user-unit',page.userUnit); wrap.style.width=viewport.width+'px'; wrap.style.height=viewport.height+'px';
@@ -267,7 +270,15 @@ $('useSignature').onclick=async()=>{if(!signatureHasInk)return toast('Draw a sig
 $('importSignature').onclick=()=>{$('signatureDialog').close();$('signatureFile').click();};
 $('closeSignature').onclick=()=>$('signatureDialog').close();
 
-function updatePageSummary(){$('pagesSummary').textContent=`Current page: ${state.page} of ${pageCount()}. Changes are included when you save.`;}
+function updatePageSummary() {
+  if(!state.pdf) {
+    $('pagesSummary').textContent='Open a PDF to rotate, merge, split, or delete pages.';
+    return;
+  }
+  const page=`Page ${state.page} of ${pageCount()}.`;
+  $('pagesSummary').textContent=state.readOnly?page+' This PDF is read-only. Rotation is for viewing.':
+    page+' Page changes are included when you save.';
+}
 function parsePageRange(value){const result=new Set();const parts=value.trim().split(',');if(!value.trim())throw Error('Enter at least one page number.');for(const part of parts){const match=/^(\d+)\s*(?:-\s*(\d+))?$/.exec(part.trim());if(!match)throw Error('Use page numbers or ranges, for example 1, 3-5.');const start=Number(match[1]),end=Number(match[2]||match[1]);if(start<1||end>pageCount()||start>end)throw Error(`Choose pages between 1 and ${pageCount()}, with ranges in ascending order.`);for(let p=start;p<=end;p++)result.add(p);}return [...result].sort((a,b)=>a-b);}
 async function rotatePage(delta=90){if(!state.pdf||state.busy)return;endText();commit();busy(true,'Rotating page…');try{const {proxy,rotation}=await pageInfo();const v=proxy.getViewport({scale:1,rotation});let width=v.width,height=v.height;const turns=((delta/90)%4+4)%4;for(let turn=0;turn<turns;turn++){for(const item of currentItems()){const cx=item.x+item.w/2,cy=item.y+item.h/2;item.x=height-cy-item.w/2;item.y=cx-item.h/2;item.angle=((item.angle||0)+90)%360;if(item.type==='text')setTextAnchor(item);}[width,height]=[height,width];}state.pages[state.page-1].rotation=(state.pages[state.page-1].rotation+delta+360)%360;commit();await renderPage();}catch(error){toast(error.message,true);}finally{busy(false);}}
 async function deletePageNumbers(numbers){if(!state.pdf||state.busy)return;const remove=new Set(numbers);if([...remove].some(p=>!Number.isInteger(p)||p<1||p>pageCount()))throw Error('Invalid page selection.');if(remove.size>=pageCount())throw Error('Keep at least one page in this document.');endText();commit();const map=new Map();state.pages=state.pages.filter((entry,index)=>{if(remove.has(index+1))return false;map.set(index+1,map.size+1);return true;});state.items=state.items.filter(item=>!remove.has(item.page));for(const item of state.items)item.page=map.get(item.page);state.page=map.get(state.page)||Math.min(state.page,pageCount());state.selected=null;commit();syncPanel();await renderPage();}
@@ -277,7 +288,25 @@ async function mergeDocument(message,position=state.mergeAt??pageCount()){
   }catch(error){if(proxy&&![...state.sources.values()].some(s=>s.pdf===proxy))await proxy.loadingTask.destroy();toast('Could not merge this PDF. '+error.message,true);}finally{state.mergeAt=null;busy(false);}
 }
 function pageAction(callback){$('rangeError').hidden=true;try{const result=callback();if(result?.catch)result.catch(error=>{$('rangeError').textContent=error.message;$('rangeError').hidden=false;});}catch(error){$('rangeError').textContent=error.message;$('rangeError').hidden=false;}}
-$('pages').onclick=()=>{if(!state.pdf)return;endText();redraw();$('pageRange').value=String(state.page);$('rangeError').hidden=true;updatePageSummary();$('pagesDialog').showModal();};
+$('pages').onclick=()=>{
+  if(state.busy)return;
+  const hasPdf=!!state.pdf;
+  $('openPagesPdf').hidden=hasPdf;
+  $('pageOptions').hidden=!hasPdf;
+  $('mergeSection').hidden=state.readOnly;
+  $('pageRangeSection').hidden=state.readOnly;
+  if(hasPdf) {
+    endText();redraw();
+    $('pageRange').value=String(state.page);
+    $('rangeError').hidden=true;
+  }
+  updatePageSummary();
+  $('pagesDialog').showModal();
+};
+$('openPagesPdf').onclick=()=>{
+  $('pagesDialog').close();
+  $('pdfFile').click();
+};
 $('closePages').onclick=()=>$('pagesDialog').close();$('rotateQuick').onclick=()=>rotatePage(90);$('rotateQuickLeft').onclick=()=>rotatePage(-90);$('rotateLeft').onclick=()=>rotatePage(-90);$('rotateRight').onclick=()=>rotatePage(90);
 $('mergePDF').onclick=()=>{state.mergeAt=$('mergePosition').value==='end'?pageCount():state.page;$('pagesDialog').close();$('mergeFile').click();};
 $('deletePages').onclick=()=>pageAction(async()=>{const numbers=parsePageRange($('pageRange').value);await deletePageNumbers(numbers);$('pageRange').value=String(state.page);toast(`Deleted ${numbers.length} page${numbers.length===1?'':'s'}. Ctrl+Z restores them.`);});
