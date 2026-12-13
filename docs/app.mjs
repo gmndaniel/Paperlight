@@ -14,6 +14,7 @@ const isInput = el => el?.matches('input,textarea,select,[contenteditable]');
 const imageCache = new Map();
 const inlineText=document.createElement('textarea');inlineText.className='inline-text';inlineText.id='inlineText';inlineText.setAttribute('aria-label','Edit text on the page');inlineText.spellcheck=false;inlineText.hidden=true;$('pageWrap').append(inlineText);
 const textLayer=document.createElement('div');textLayer.className='textLayer';$('pageWrap').append(textLayer);let textTask,zoomAnchor=null,selectingPdf=false;
+let pinch=null,pendingTap=null,suppressTouchEdits=false;
 const snapshot=()=>JSON.stringify({items:state.items,pages:state.pages});
 const pageCount=()=>state.pages.length;
 async function pageInfo(number=state.page){const entry=state.pages[number-1];if(!entry)throw Error('Page not found.');const proxy=await state.sources.get(entry.source).pdf.getPage(entry.index+1);return {entry,proxy,rotation:(proxy.rotate+entry.rotation+360)%360};}
@@ -32,6 +33,11 @@ function choose(id,focusText=false) {endText();state.selected=id;syncPanel();red
 function syncPanel() {
   const item=selected(), type=item?.type;
   const defaults=!item&&!state.readOnly;
+  $('canvasArea').classList.toggle('reader-mode',state.tool==='select'&&!item);
+  $('mobileEdit').disabled=!state.pdf||state.readOnly;
+  $('mobileProperties').disabled=!state.pdf||state.readOnly;
+  const activeTool=document.querySelector(`[data-tool="${state.tool}"]`);
+  $('mobileEdit').setAttribute('aria-label',state.tool==='select'?'Editing tools':'Editing tools: '+activeTool?.textContent.trim());
   $('panelTitle').textContent=({text:'Text properties',check:'Checkmark properties',line:'Line properties',image:'Image properties',signature:'Signature properties',rect:'Rectangle properties',ellipse:'Ellipse properties'})[type||state.tool] || 'Document tools';
   $('panelHint').textContent=item?(type==='text'?'Double-click to type directly on the page. The box grows as you type.':'Drag to move. Use the corner handle to resize.'):(state.pdf?'Choose a tool, or select an existing element to adjust it.':'Open a PDF, choose a tool, and click on the page to add your mark.');
   $('textProperties').hidden=!defaults&&type!=='text'; $('textContentFields').hidden=type!=='text'; $('markProperties').hidden=!defaults&&!['text','check','line'].includes(type); $('lineProperties').hidden=type!=='line'; $('imageProperties').hidden=!['image','signature'].includes(type); $('selectionActions').hidden=!item;
@@ -67,6 +73,7 @@ async function openDocument(message) {
     const pages=Array.from({length:nextPdf.numPages},(_,index)=>({source:'primary',index,rotation:0}));
     Object.assign(state,{pdf:nextPdf,readOnly:permissions!==null,canPrint:permissions===null||permissions.has(pdfjs.PermissionFlag.PRINT),printScale:permissions===null||permissions.has(pdfjs.PermissionFlag.PRINT_HIGH_QUALITY)?2:1.5,bytes,sources:new Map([['primary',{pdf:nextPdf,bytes}]]),pages,page:1,items:[],selected:null,history:[],cursor:0,path:message.path,name:message.name});
     state.saved=snapshot();state.history=[state.saved];
+    document.body.classList.add('has-pdf');
     saveHandle=null;downloadName=outputName(message.name,'edited');
     for(const button of document.querySelectorAll('button[data-tool]'))button.disabled=state.readOnly&&button.dataset.tool!=='select';
     for(const id of ['signature','image','mergePDF','deletePages','extractPages'])$(id).disabled=state.readOnly;
@@ -96,7 +103,7 @@ async function renderPage() {
     let scale=zoom==='fit'?Math.min(width/base.width,height/base.height):zoom==='width'?width/base.width:Number(zoom);
     scale=Math.max(.1,Math.min(3,scale)); state.viewport=base; state.scale=scale;
     const viewport=page.getViewport({scale,rotation}); const ratio=Math.min(devicePixelRatio||1,2,8192/Math.max(viewport.width,viewport.height));
-    const wrap=$('pageWrap');wrap.style.setProperty('--scale-factor',scale);wrap.style.setProperty('--total-scale-factor',scale*page.userUnit);wrap.style.setProperty('--user-unit',page.userUnit); wrap.style.width=viewport.width+'px'; wrap.style.height=viewport.height+'px';
+    const wrap=$('pageWrap');wrap.style.transform='';wrap.style.setProperty('--scale-factor',scale);wrap.style.setProperty('--total-scale-factor',scale*page.userUnit);wrap.style.setProperty('--user-unit',page.userUnit); wrap.style.width=viewport.width+'px'; wrap.style.height=viewport.height+'px';
     for(const canvas of [$('pdfCanvas'),overlay]) {canvas.width=Math.ceil(viewport.width*ratio);canvas.height=Math.ceil(viewport.height*ratio);canvas.style.width=viewport.width+'px';canvas.style.height=viewport.height+'px';}
     if(zoomAnchor){const anchor=zoomAnchor;zoomAnchor=null;const rect=wrap.getBoundingClientRect();area.scrollLeft+=rect.left+anchor.x*scale-anchor.clientX;area.scrollTop+=rect.top+anchor.y*scale-anchor.clientY;}
     let textPromise;
@@ -172,7 +179,14 @@ function newItem(type,p) {const item={id:++uid,page:state.page,type,x:p.x,y:p.y,
 function add(item,focusText=false) {uid=Math.max(uid,Number(item.id)||0);clampRect(item);state.items.push(item);state.selected=item.id;commit();setTool('select');syncPanel();redraw();if(focusText)startText(item);}
 function hit(p,item) {p=localPoint(item,p);const padding=6/state.scale;if(item.type!=='line')return p.x>=-padding&&p.x<=item.w+padding&&p.y>=-padding&&p.y<=item.h+padding;const ay=item.flip?item.h:0,dx=item.w,dy=item.flip?-item.h:item.h,t=Math.max(0,Math.min(1,(p.x*dx+(p.y-ay)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-t*dx,p.y-(ay+t*dy))<padding+item.lineWidth/2;}
 overlay.addEventListener('pointerdown',event=>{
-  if(!state.pdf||state.busy||state.rendering||event.button!==0)return; event.preventDefault();endText();commit();overlay.focus();if(event.isTrusted)overlay.setPointerCapture(event.pointerId);const p=point(event); const item=selected();
+  if(!state.pdf||state.busy||state.rendering||event.button!==0||pinch||
+    (event.pointerType==='touch'&&(!event.isPrimary||suppressTouchEdits)))return;
+  if(event.pointerType==='touch'&&['text','check'].includes(state.tool)){
+    pendingTap={pointer:event.pointerId,tool:state.tool,x:event.clientX,y:event.clientY};
+    overlay.setPointerCapture(event.pointerId);
+    return;
+  }
+  event.preventDefault();endText();commit();overlay.focus();if(event.isTrusted)overlay.setPointerCapture(event.pointerId);const p=point(event); const item=selected();
   if(state.tool==='select'){
     const handle=item?itemPoint(item,item.w,item.h):null;if(item&&Math.hypot(p.x-handle.x,p.y-handle.y)<10/state.scale){drag={mode:'resize',p,original:clone(item),id:item.id};return;}
     const found=currentItems().reverse().find(i=>hit(p,i));choose(found?.id??null);if(found)drag={mode:'move',p,original:clone(found),id:found.id};
@@ -180,6 +194,9 @@ overlay.addEventListener('pointerdown',event=>{
   else {const tool=state.tool;add(newItem(tool,p),tool==='text');}
 });
 overlay.addEventListener('pointermove',event=>{
+  if(pinch||(event.pointerType==='touch'&&!event.isPrimary))return;
+  if(pendingTap?.pointer===event.pointerId&&Math.hypot(event.clientX-pendingTap.x,event.clientY-pendingTap.y)>10)
+    pendingTap=null;
   if(!drag)return;const item=state.items.find(i=>i.id===drag.id);if(!item)return;const p=point(event),dx=p.x-drag.p.x,dy=p.y-drag.p.y;
   if(drag.mode==='move'){item.x=drag.original.x+dx;item.y=drag.original.y+dy;clampRect(item);}
   if(drag.mode==='resize'){
@@ -192,7 +209,20 @@ overlay.addEventListener('pointermove',event=>{
   redraw();
 });
 function finishDrag(){if(!drag)return;const mode=drag.mode,item=state.items.find(i=>i.id===drag.id);if(mode==='draw'&&item&&Math.hypot(item.w,item.h)<3){state.items=state.items.filter(i=>i.id!==item.id);state.selected=null;}drag=null;commit();if(mode==='draw')setTool('select');syncPanel();redraw();}
-overlay.addEventListener('pointerup',finishDrag);overlay.addEventListener('pointercancel',finishDrag);overlay.addEventListener('lostpointercapture',finishDrag);
+overlay.addEventListener('pointerup',event=>{
+  if(event.pointerType==='touch'&&(suppressTouchEdits||!event.isPrimary))return;
+  if(pendingTap?.pointer===event.pointerId){
+    const {tool}=pendingTap;
+    pendingTap=null;
+    if(tool===state.tool)add(newItem(tool,point(event)),tool==='text');
+    return;
+  }
+  finishDrag();
+});
+for(const type of ['pointercancel','lostpointercapture'])overlay.addEventListener(type,event=>{
+  if(pendingTap?.pointer===event.pointerId)pendingTap=null;
+  if(!suppressTouchEdits&&event.isPrimary)finishDrag();
+});
 overlay.addEventListener('dblclick',event=>{if(state.tool==='select'&&selected()?.type==='text')choose(state.selected,true);});
 
 function setTextAnchor(item){const p=itemPoint(item,item.align==='right'?item.w:item.align==='center'?item.w/2:0,0);item.anchorX=p.x;item.anchorY=p.y;}
@@ -436,9 +466,9 @@ $('about').onclick=()=>$('aboutDialog').showModal();
 for(const id of ['closeAbout','closeAboutTop'])$(id).onclick=()=>$('aboutDialog').close();
 $('help').onclick=()=>$('helpDialog').showModal();$('closeHelp').onclick=()=>$('helpDialog').close();
 $('prev').onclick=()=>navigate(state.page-1);$('next').onclick=()=>navigate(state.page+1);$('pageNumber').onchange=()=>navigate(Number($('pageNumber').value));$('zoom').onchange=renderPage;
-function adjustZoom(factor) {
-  if(!state.pdf||state.busy)return;
-  const next=Math.min(3,Math.max(.1,state.scale*factor));
+const clampZoom=scale=>Math.min(3,Math.max(.1,scale));
+function setZoom(scale) {
+  const next=clampZoom(scale);
   let option=$('customZoom');
   if(!option) {
     option=document.createElement('option');
@@ -448,7 +478,10 @@ function adjustZoom(factor) {
   option.value=String(next);
   option.textContent=Math.round(next*100)+'%';
   $('zoom').value=String(next);
-  renderPage();
+  return renderPage();
+}
+function adjustZoom(factor) {
+  if(state.pdf&&!state.busy&&!pinch)return setZoom(state.scale*factor);
 }
 $('zoomOut').onclick=()=>adjustZoom(1/1.2);
 $('zoomIn').onclick=()=>adjustZoom(1.2);
@@ -476,13 +509,92 @@ document.addEventListener('keydown',event=>{
   if(state.pdf&&['v','t','c','l','r','e'].includes(key)&&!ctrl&&!event.altKey){setTool({v:'select',t:'text',c:'check',l:'line',r:'rect',e:'ellipse'}[key]);return;}
   if(selected()&&['arrowleft','arrowright','arrowup','arrowdown'].includes(key)){event.preventDefault();edit(item=>{const n=event.shiftKey?10:1;item.x+=key==='arrowleft'?-n:key==='arrowright'?n:0;item.y+=key==='arrowup'?-n:key==='arrowdown'?n:0;clampRect(item);});}
 });
-let resizeTimer;new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(state.pdf&&!state.busy)renderPage();},120);}).observe($('canvasArea'));
+let resizeTimer;new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(state.pdf&&!state.busy&&!pinch)renderPage();},120);}).observe($('canvasArea'));
 // Export a test surface only on the local development origin.
 if(location.hostname==='127.0.0.1'||location.hostname==='localhost')window.paperlight={state,openDocument,exportPDF,importImage,renderPage,drawItem,add,choose,undo,commit,navigate,getImage,rotatePage,deletePageNumbers,mergeDocument,parsePageRange,pageInfo,snapshot,newItem,fitText,itemPoint,bounds,copySelected,pasteElement,deleteSignature,renderSignatures,shortcut};
 $('pageWrap').addEventListener('pointermove',event=>{if(selectingPdf)return;const p=point(event);textLayer.classList.toggle('over-element',state.tool==='select'&&currentItems().some(item=>hit(p,item)));},true);
 textLayer.addEventListener('pointerdown',()=>{selectingPdf=true;endText();state.selected=null;syncPanel();redraw();});
 document.addEventListener('pointerup',()=>{selectingPdf=false;});
 $('canvasArea').addEventListener('wheel',event=>{if(!event.ctrlKey||!state.pdf||state.busy)return;event.preventDefault();const rect=$('pageWrap').getBoundingClientRect();zoomAnchor={x:(event.clientX-rect.left)/state.scale,y:(event.clientY-rect.top)/state.scale,clientX:event.clientX,clientY:event.clientY};adjustZoom(Math.exp(-event.deltaY*(event.deltaMode===1?.035:.002)));},{passive:false});
+const viewer=$('canvasArea');
+const pageSurface=$('pageWrap');
+function viewerTouches(event) {
+  return Array.from(event.touches).filter(touch=>viewer.contains(touch.target));
+}
+function touchPair(first,second) {
+  return {
+    x:(first.clientX+second.clientX)/2,
+    y:(first.clientY+second.clientY)/2,
+    distance:Math.hypot(first.clientX-second.clientX,first.clientY-second.clientY)
+  };
+}
+function cancelTouchEdit() {
+  pendingTap=null;
+  if(!drag)return;
+  const item=state.items.find(item=>item.id===drag.id);
+  if(drag.original&&item)Object.assign(item,drag.original);
+  else if(drag.mode==='draw') {
+    state.items=state.items.filter(item=>item.id!==drag.id);
+    state.selected=null;
+  }
+  drag=null;
+  syncPanel();
+  redraw();
+}
+viewer.addEventListener('touchstart',event=>{
+  const touches=viewerTouches(event);
+  if(touches.length<2||!state.pdf)return;
+  event.preventDefault();
+  suppressTouchEdits=true;
+  cancelTouchEdit();
+  if(pinch||state.busy||state.rendering)return;
+  const [first,second]=touches;
+  const center=touchPair(first,second),rect=pageSurface.getBoundingClientRect();
+  if(center.distance<1)return;
+  window.getSelection()?.removeAllRanges();
+  endText();
+  pinch={
+    first:first.identifier,second:second.identifier,startDistance:center.distance,base:state.scale,
+    left:rect.left,top:rect.top,x:(center.x-rect.left)/state.scale,y:(center.y-rect.top)/state.scale,
+    center,scale:state.scale
+  };
+  pageSurface.classList.add('pinching');
+},{passive:false});
+viewer.addEventListener('touchmove',event=>{
+  const touches=viewerTouches(event);
+  if(touches.length<2||!state.pdf)return;
+  event.preventDefault();
+  if(!pinch)return;
+  const first=touches.find(touch=>touch.identifier===pinch.first);
+  const second=touches.find(touch=>touch.identifier===pinch.second);
+  if(!first||!second)return;
+  const center=touchPair(first,second);
+  pinch.center=center;
+  pinch.scale=clampZoom(pinch.base*center.distance/pinch.startDistance);
+  const x=center.x-pinch.left-pinch.x*pinch.scale;
+  const y=center.y-pinch.top-pinch.y*pinch.scale;
+  pageSurface.style.transform=`translate(${x}px,${y}px) scale(${pinch.scale/pinch.base})`;
+},{passive:false});
+function endPinch(event) {
+  const touches=viewerTouches(event);
+  if(pinch&&(!touches.some(t=>t.identifier===pinch.first)||!touches.some(t=>t.identifier===pinch.second))) {
+    const {x,y,center,scale}=pinch;
+    pinch=null;
+    zoomAnchor={x,y,clientX:center.x,clientY:center.y};
+    setZoom(scale).finally(()=>{
+      pageSurface.style.transform='';
+      pageSurface.classList.remove('pinching');
+    });
+  }
+  if(!touches.length)suppressTouchEdits=false;
+}
+viewer.addEventListener('touchend',endPinch);
+viewer.addEventListener('touchcancel',endPinch);
+// Safari can emit a native gesture event in addition to the touch sequence.
+for(const type of ['gesturestart','gesturechange'])viewer.addEventListener(type,event=>{
+  if(state.pdf)event.preventDefault();
+},{passive:false});
+
 
 
 function fileDataUrl(file) {
@@ -606,5 +718,38 @@ $('canvasArea').addEventListener('drop',event=>{
   if(file.type==='application/pdf'||/\.pdf$/i.test(file.name))openLocalFile(file);
   else toast('Drop a PDF file here.',true);
 });
+const phoneLayout=matchMedia('(max-width: 690px), (max-height: 560px) and (pointer: coarse)');
+function placeMobilePanels() {
+  const mobile=phoneLayout.matches;
+  const tools=$('editingTools'),inspector=$('documentInspector'),workspace=document.querySelector('.workspace');
+  if(mobile) {
+    $('mobileToolList').append(tools);
+    $('mobilePropertyList').append(inspector);
+  } else {
+    for(const id of ['fileMenu','editMenu','propertiesMenu'])if($(id).open)$(id).close();
+    workspace.prepend(tools);
+    workspace.append(inspector);
+  }
+}
+phoneLayout.addEventListener('change',placeMobilePanels);
+placeMobilePanels();
+$('mobileMore').onclick=()=>{
+  for(const button of $('fileMenu').querySelectorAll('[data-command]'))
+    button.disabled=$(button.dataset.command).disabled;
+  $('fileMenu').showModal();
+};
+$('mobileEdit').onclick=()=>$('editMenu').showModal();
+$('mobileProperties').onclick=()=>$('propertiesMenu').showModal();
+for(const button of document.querySelectorAll('[data-close-sheet]'))
+  button.onclick=()=>button.closest('dialog').close();
+for(const button of $('fileMenu').querySelectorAll('[data-command]'))
+  button.onclick=()=>{
+    $('fileMenu').close();
+    $(button.dataset.command).click();
+  };
+$('editingTools').addEventListener('click',event=>{
+  if($('editMenu').open&&event.target.closest('button:not(:disabled)'))$('editMenu').close();
+},true);
+
 signatureLibrary();
 syncPanel();
