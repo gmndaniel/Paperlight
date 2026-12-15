@@ -7,7 +7,7 @@ A lightweight, offline PDF editor for Windows x64. Add English and Hebrew text, 
 - [Open Paperlight in your browser](https://gmndaniel.github.io/Paperlight/)
 - [Download the Windows desktop app](https://github.com/gmndaniel/Paperlight/releases/latest)
 
-The browser edition opens and edits PDFs on your device. Saved signatures stay in that browser. Save downloads a PDF copy when your browser does not expose a save picker, and Print opens your browser’s print dialog.
+The browser edition opens and edits PDFs on your device. Saved signatures stay in that browser. **Save** and **Save as…** use your browser’s file picker when available. Otherwise, choose **Download PDF** or use **Save or share…** to save through your device’s share menu. **Print** opens your browser’s print dialog.
 
 The static web edition is in `docs/` and is published by GitHub Pages. To preview it locally, run `python -m http.server --directory docs 8080` and open `http://localhost:8080/`.
 

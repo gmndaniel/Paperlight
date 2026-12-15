@@ -527,11 +527,76 @@ function outputName(name,suffix) {
   return name.replace(/\.pdf$/i,'')+'_'+suffix+'.pdf';
 }
 
+function offerPdfSave(pdf,name,saveAs) {
+  const dialog=$('savePdfDialog'),filename=$('savePdfName');
+  const download=$('downloadPdf'),share=$('sharePdf'),message=$('savePdfMessage');
+  const shareable=typeof navigator.share==='function'&&
+    navigator.canShare?.({files:[new File([pdf],name,{type:pdf.type})]});
+  // A generic download type keeps this URL out of inline PDF viewers.
+  const url=URL.createObjectURL(pdf.slice(0,pdf.size,'application/octet-stream'));
+  const suggestedName=()=>{
+    const stem=filename.value.trim().replace(/[\\/]/g,'_')||name;
+    return /\.pdf$/i.test(stem)?stem:stem+'.pdf';
+  };
+  $('savePdfTitle').textContent=saveAs?'Save PDF as…':'Save PDF';
+  filename.value=name;
+  download.href=url;
+  download.download=name;
+  share.hidden=!shareable;
+  download.classList.toggle('primary',!shareable);
+  message.textContent=shareable?'Use your device’s save menu or download a copy.':'';
+  $('busy').hidden=true;
+  return new Promise(resolve=>{
+    let result=null;
+    let downloadRequested=false;
+    download.onclick=event=>{
+      if(share.disabled||result){event.preventDefault();return;}
+      const selectedName=suggestedName();
+      download.download=selectedName;
+      downloadRequested=true;
+      result={name:selectedName,status:'Download started: '};
+      // Let the browser process the download before closing the dialog.
+      setTimeout(()=>dialog.close(),0);
+    };
+    share.onclick=async()=>{
+      const selectedName=suggestedName();
+      share.disabled=true;
+      try {
+        await navigator.share({files:[new File([pdf],selectedName,{type:pdf.type})]});
+        if(dialog.open) {
+          result={name:selectedName,status:'Opened the device save menu for '};
+          dialog.close();
+        }
+      } catch(error) {
+        if(error.name!=='AbortError')message.textContent='Could not open the device save menu. Try Download PDF.';
+      } finally { share.disabled=false; }
+    };
+    filename.onkeydown=event=>{
+      if(event.key==='Enter') {
+        event.preventDefault();
+        (shareable?share:download).click();
+      }
+    };
+    dialog.onclose=()=>{
+      download.removeAttribute('href');
+      download.onclick=share.onclick=filename.onkeydown=null;
+      dialog.onclose=null;
+      if(downloadRequested)setTimeout(()=>URL.revokeObjectURL(url),60000);
+      else URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    dialog.showModal();
+  });
+}
+
+$('cancelSavePdf').onclick=()=>$('savePdfDialog').close();
+
 async function savePdf(saveAs=false) {
   if(!state.pdf||state.busy||state.readOnly)return;
   const part=state.pendingSplit;
   let name=part?outputName(state.name,'extracted'):downloadName;
   let target=part||saveAs?null:saveHandle;
+  let status='Saved ';
   commit();
   busy(true,'Saving PDF…');
   try {
@@ -547,14 +612,20 @@ async function savePdf(saveAs=false) {
     }
     const pdf=new Blob([await exportPDF(part?.numbers)],{type:'application/pdf'});
     if(target) {
-      const writable=await target.createWritable();
-      try { await writable.write(pdf);await writable.close(); }
-      catch(error){ await writable.abort().catch(()=>{});throw error; }
-      name=target.name;
-    } else {
-      const url=URL.createObjectURL(pdf),link=document.createElement('a');
-      link.href=url;link.download=name;link.click();
-      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      try {
+        const writable=await target.createWritable();
+        try { await writable.write(pdf);await writable.close(); }
+        catch(error){ await writable.abort().catch(()=>{});throw error; }
+        name=target.name;
+      } catch(error) {
+        if(!['NotAllowedError','NotFoundError','NoModificationAllowedError'].includes(error.name))throw error;
+        target=null;
+      }
+    }
+    if(!target) {
+      const result=await offerPdfSave(pdf,name,saveAs);
+      if(!result)return;
+      ({name,status}=result);
     }
     if(!part) {
       saveHandle=target;downloadName=name;state.saved=snapshot();dirty();
@@ -563,7 +634,7 @@ async function savePdf(saveAs=false) {
       busy(false);
       await deletePageNumbers(part.numbers);
     }
-    toast((target?'Saved ':'Download started: ')+name);
+    toast(status+name);
   } catch(error) {
     toast('Could not save this PDF. '+error.message,true);
   } finally { state.pendingSplit=null;busy(false); }
