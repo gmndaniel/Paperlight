@@ -72,9 +72,10 @@ async function openDocument(message) {
     const previous=[...state.sources.values()];endText();
     const pages=Array.from({length:nextPdf.numPages},(_,index)=>({source:'primary',index,rotation:0}));
     Object.assign(state,{pdf:nextPdf,readOnly:permissions!==null,canPrint:permissions===null||permissions.has(pdfjs.PermissionFlag.PRINT),printScale:permissions===null||permissions.has(pdfjs.PermissionFlag.PRINT_HIGH_QUALITY)?2:1.5,bytes,sources:new Map([['primary',{pdf:nextPdf,bytes}]]),pages,page:1,items:[],selected:null,history:[],cursor:0,path:message.path,name:message.name});
-    state.saved=snapshot();state.history=[state.saved];
+    const initial=snapshot();
+    state.saved=message.isNew?null:initial;state.history=[initial];
     document.body.classList.add('has-pdf');
-    saveHandle=null;downloadName=outputName(message.name,'edited');
+    saveHandle=null;downloadName=message.isNew?message.name:outputName(message.name,'edited');
     for(const button of document.querySelectorAll('button[data-tool]'))button.disabled=state.readOnly&&button.dataset.tool!=='select';
     for(const id of ['signature','image','mergePDF','deletePages','extractPages'])$(id).disabled=state.readOnly;
     textLayer.classList.toggle('restricted',state.readOnly);
@@ -428,6 +429,21 @@ function shortcut(action) {
   else savePdf(action==='saveAs');
 }
 
+async function newDocument() {
+  if(state.busy)return;
+  if(hasEdits()&&!window.confirm('Start a new PDF and discard unsaved changes?'))return;
+  busy(true,'Creating a blank PDF…');
+  try {
+    await ensureEditor();
+    const blank=await PDFDocument.create();
+    blank.addPage([595.28,841.89]); // A4 portrait, in PDF points.
+    const name='Untitled.pdf';
+    await openDocument({name,path:name,bytes:await blank.save(),isNew:true});
+  } catch(error) {
+    toast('Could not create a blank PDF. '+error.message,true);
+  } finally { busy(false); }
+}
+
 async function openLocalFile(file) {
   if(!file||state.busy)return;
   if(hasEdits()&&!window.confirm('Open another PDF and discard unsaved changes?'))return;
@@ -454,6 +470,7 @@ onFile('imageFile',async file=>{
 });
 onFile('signatureFile',async file=>{ await previewSignature(file); });
 for(const id of ['open','openWelcome'])$(id).onclick=()=>shortcut('open');
+for(const id of ['newPdf','newWelcome'])$(id).onclick=newDocument;
 $('save').onclick=()=>savePdf();
 $('saveAs').onclick=()=>savePdf(true);
 document.querySelectorAll('[data-tool]').forEach(button=>button.onclick=()=>{
@@ -718,7 +735,7 @@ $('canvasArea').addEventListener('drop',event=>{
   if(file.type==='application/pdf'||/\.pdf$/i.test(file.name))openLocalFile(file);
   else toast('Drop a PDF file here.',true);
 });
-const phoneLayout=matchMedia('(max-width: 690px), (max-height: 560px) and (pointer: coarse)');
+const phoneLayout=matchMedia('(max-width: 760px), (max-height: 560px) and (pointer: coarse)');
 function placeMobilePanels() {
   const mobile=phoneLayout.matches;
   const tools=$('editingTools'),inspector=$('documentInspector'),workspace=document.querySelector('.workspace');

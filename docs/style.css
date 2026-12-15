@@ -193,7 +193,7 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 .page-wrap.pinching { transform-origin: 0 0; will-change: transform; }
 .page-wrap.pinching .textLayer { user-select: none; }
 
-@media (max-width: 690px), (max-height: 560px) and (pointer: coarse) {
+@media (max-width: 760px), (max-height: 560px) and (pointer: coarse) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-rows: auto;
@@ -287,4 +287,18 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   #mobilePropertyList .inspector-heading, #mobilePropertyList #panelHint { display: none; }
   #mobilePropertyList input, #mobilePropertyList select, #mobilePropertyList textarea { font-size: 16px; }
   .inline-text { touch-action: pan-x pan-y; }
+}
+
+.welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#newWelcome { display: inline-flex; align-items: center; gap: 9px; }
+@media (max-width: 760px), (max-height: 560px) and (pointer: coarse) {
+  .topbar #newPdf { display: none; }
+  .welcome-actions .button { padding-inline: 14px; }
+}
+
+@media (min-width: 761px) and (max-width: 850px) {
+  .topbar { gap: 8px; }
+  .topbar .button { min-width: 0; padding-inline: 8px; }
+  .topbar .brand-sub { display: none; }
+  .file-actions { gap: 5px; }
 }
