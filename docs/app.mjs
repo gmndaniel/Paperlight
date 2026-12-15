@@ -39,8 +39,12 @@ function syncPanel() {
   const activeTool=document.querySelector(`[data-tool="${state.tool}"]`);
   $('mobileEdit').setAttribute('aria-label',state.tool==='select'?'Editing tools':'Editing tools: '+activeTool?.textContent.trim());
   $('panelTitle').textContent=({text:'Text properties',check:'Checkmark properties',line:'Line properties',image:'Image properties',signature:'Signature properties',rect:'Rectangle properties',ellipse:'Ellipse properties'})[type||state.tool] || 'Document tools';
-  $('panelHint').textContent=isImage(item)?'Drag to move. Drag the top dot to rotate or an edge to stretch.':item?(type==='text'?'Double-click to type directly on the page. The box grows as you type.':'Drag to move. Use the corner handle to resize.'):(state.pdf?'Choose a tool, or select an existing element to adjust it.':'Open a PDF, choose a tool, and click on the page to add your mark.');
+  $('panelHint').textContent=isImage(item)?'Drag a corner to resize proportionally, an edge to stretch, or the dot to rotate.':item?(type==='text'?'Double-click to type directly on the page. The box grows as you type.':'Drag to move. Use the corner handle to resize.'):(state.pdf?'Choose a tool, or select an existing element to adjust it.':'Open a PDF, choose a tool, and click on the page to add your mark.');
   $('textProperties').hidden=!defaults&&type!=='text'; $('textContentFields').hidden=type!=='text'; $('markProperties').hidden=!defaults&&!['text','check','line'].includes(type); $('lineProperties').hidden=type!=='line'; $('imageProperties').hidden=!['image','signature'].includes(type); $('selectionActions').hidden=!item;
+  const pageItems=item?currentItems():[];
+  const layer=pageItems.indexOf(item);
+  $('bringToFront').disabled=layer<0||layer===pageItems.length-1;
+  $('moveToBack').disabled=layer<=0;
   const shape=defaults||['rect','ellipse'].includes(type)||['rect','ellipse'].includes(state.tool);$('shapeProperties').hidden=!shape;
   if(shape){const settings=['rect','ellipse'].includes(type)?item:state.defaults;$('shapeOutline').value=settings.outline;$('shapeFill').value=settings.fill;$('transparentFill').checked=settings.transparent;$('shapeFill').disabled=settings.transparent;$('shapeWidth').value=settings.lineWidth;}
   if(type==='text') {
@@ -224,8 +228,18 @@ function withinPage(item) {
 
 function stretchImage(item,original,edge,start,pointer) {
   const from=localPoint(original,start),to=localPoint(original,pointer);
-  const dx=to.x-from.x,dy=to.y-from.y;
+  let dx=to.x-from.x,dy=to.y-from.y;
   const minW=Math.min(8,original.w),minH=Math.min(8,original.h);
+  if(edge.length===2) {
+    // Project the pointer movement onto the diagonal from the fixed corner.
+    const diagonalX=edge.includes('w')?-original.w:original.w;
+    const diagonalY=edge.includes('n')?-original.h:original.h;
+    const minimumScale=Math.max(minW/original.w,minH/original.h);
+    const change=(dx*diagonalX+dy*diagonalY)/(diagonalX**2+diagonalY**2);
+    const scale=Math.max(minimumScale,1+change);
+    dx=diagonalX*(scale-1);
+    dy=diagonalY*(scale-1);
+  }
   const left=edge.includes('w')?Math.min(original.w-minW,dx):0;
   const right=edge.includes('e')?Math.max(minW,original.w+dx):original.w;
   const top=edge.includes('n')?Math.min(original.h-minH,dy):0;
@@ -239,7 +253,7 @@ function stretchImage(item,original,edge,start,pointer) {
   }
   sizeAt(1);
   if(withinPage(item))return;
-  // Stop the dragged edge at the page boundary without scaling the other axis.
+  // Stop the resize at the page boundary while preserving its direction.
   let low=0,high=1;
   for(let iteration=0;iteration<15;iteration++) {
     const middle=(low+high)/2;
@@ -365,6 +379,22 @@ $('lineWidth').oninput=()=>{state.defaults.lineWidth=Number($('lineWidth').value
 function removeSelected() {if(!selected())return;endText();commit();state.items=state.items.filter(item=>item.id!==state.selected);state.selected=null;commit();syncPanel();redraw();}
 function duplicateSelected() {const item=selected();if(!item)return;const copy=clone(item);copy.id=++uid;copy.x+=15;copy.y+=15;add(copy);}
 $('delete').onclick=removeSelected;$('duplicate').onclick=duplicateSelected;
+function moveSelectedLayer(step) {
+  const item=selected();
+  if(!item||state.readOnly||state.busy)return;
+  const pageItems=currentItems(),layer=pageItems.indexOf(item);
+  const neighbor=pageItems[layer+step];
+  if(layer<0||!neighbor)return;
+  endText();
+  commit();
+  const items=state.items,from=items.indexOf(item),to=items.indexOf(neighbor);
+  [items[from],items[to]]=[items[to],items[from]];
+  commit();
+  syncPanel();
+  redraw();
+}
+$('bringToFront').onclick=()=>moveSelectedLayer(1);
+$('moveToBack').onclick=()=>moveSelectedLayer(-1);
 for(const [id,key,convert] of [['shapeOutline','outline',x=>x.value],['shapeFill','fill',x=>x.value],['transparentFill','transparent',x=>x.checked],['shapeWidth','lineWidth',x=>Number(x.value)]])$(id).addEventListener('input',()=>{const value=convert($(id));state.defaults[key]=value;if(['rect','ellipse'].includes(selected()?.type))edit(item=>item[key]=value,true);$('shapeFill').disabled=$('transparentFill').checked;});
 function copySelected(){const item=selected();if(!item)return;state.clipboard=clone(item);toast('Element copied. Ctrl+V pastes it on the current page.');}
 function pasteElement(data){if(!state.pdf)return;try{const item=typeof data==='string'?JSON.parse(data):clone(data);if(!item||!['text','check','line','rect','ellipse','image','signature'].includes(item.type))return;for(const key of ['x','y','w','h'])if(!Number.isFinite(item[key]))throw Error('Invalid element.');if(item.src&&!item.src.startsWith('data:image/png;base64,'))throw Error('Invalid image.');item.id=++uid;item.page=state.page;item.x+=15;item.y+=15;endText();if(item.src)getImage(item.src).then(redraw);add(item);}catch(error){toast('Could not paste this element.',true);}}
