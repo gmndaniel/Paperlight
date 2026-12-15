@@ -768,5 +768,9 @@ $('editingTools').addEventListener('click',event=>{
   if($('editMenu').open&&event.target.closest('button:not(:disabled)'))$('editMenu').close();
 },true);
 
+const webVersion=document.querySelector('meta[name="paperlight-web-version"]').content;
+for(const label of document.querySelectorAll('[data-web-version]'))
+  label.textContent='Web version '+webVersion;
+
 signatureLibrary();
 syncPanel();
