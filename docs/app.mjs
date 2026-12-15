@@ -28,7 +28,7 @@ function commit() { clearTimeout(historyTimer); const current=snapshot(); if(sta
 function updateHistory() { $('undo').disabled=state.cursor<=0; $('redo').disabled=state.cursor>=state.history.length-1; }
 async function undo(delta) { if(!state.pdf||state.busy)return; commit(); const next=state.cursor+delta; if(next<0||next>=state.history.length)return;const previousPages=JSON.stringify(state.pages),wasEditing=state.editingText;state.cursor=next;const saved=JSON.parse(state.history[next]);state.items=saved.items;state.pages=saved.pages;state.page=Math.min(state.page,pageCount());if(!selected())state.selected=null;if(!selected()||selected().type!=='text')endText();dirty();updateHistory();syncPanel();if(JSON.stringify(state.pages)!==previousPages){endText();await renderPage();}else{redraw();if(wasEditing&&selected()?.type==='text')startText(selected(),false);} }
 function edit(mutator,continuous=false) { const item=selected(); if(!item)return; mutator(item); redraw(); dirty(); if(continuous){clearTimeout(historyTimer);historyTimer=setTimeout(commit,400);}else commit(); }
-function setTool(tool) { if(state.busy||(state.readOnly&&tool!=='select'))return;endText();state.tool=tool; document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===tool)); textLayer.classList.toggle('inactive',tool!=='select'||state.readOnly);overlay.style.cursor=tool==='select'?'default':tool==='text'?'text':'crosshair'; const hints={select:'Select an element to move, copy or resize it.',text:'Click and type. The text box grows with your text.',check:'Click the page to place a checkmark.',line:'Drag to draw a line. Hold Shift for a horizontal line.',rect:'Drag a rectangle. Hold Shift for a square.',ellipse:'Drag an ellipse. Hold Shift for a circle.'}; $('hint').textContent=state.pdf?hints[tool]:'Open a PDF to get started.';syncPanel(); }
+function setTool(tool) { if(state.busy||(state.readOnly&&tool!=='select'))return;endText();state.tool=tool; document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===tool)); textLayer.classList.toggle('inactive',tool!=='select'||state.readOnly);overlay.style.cursor=tool==='select'?'default':tool==='text'?'text':'crosshair'; const hints={select:'Select an element to move, copy or resize it.',text:'Click and type. The text box grows with your text.',check:'Click the page to place a checkmark.',line:'Drag to draw a line. Hold Shift for a horizontal line.',rect:'Drag a rectangle. Hold Shift for a square.',ellipse:'Drag an ellipse. Hold Shift for a circle.'}; $('hint').textContent=state.pdf?hints[tool]:'Open a PDF to get started.';syncPanel();showImageHandles(selected()); }
 function choose(id,focusText=false) {endText();state.selected=id;syncPanel();redraw();if(focusText&&selected()?.type==='text')startText(selected());}
 function syncPanel() {
   const item=selected(), type=item?.type;
@@ -39,7 +39,7 @@ function syncPanel() {
   const activeTool=document.querySelector(`[data-tool="${state.tool}"]`);
   $('mobileEdit').setAttribute('aria-label',state.tool==='select'?'Editing tools':'Editing tools: '+activeTool?.textContent.trim());
   $('panelTitle').textContent=({text:'Text properties',check:'Checkmark properties',line:'Line properties',image:'Image properties',signature:'Signature properties',rect:'Rectangle properties',ellipse:'Ellipse properties'})[type||state.tool] || 'Document tools';
-  $('panelHint').textContent=item?(type==='text'?'Double-click to type directly on the page. The box grows as you type.':'Drag to move. Use the corner handle to resize.'):(state.pdf?'Choose a tool, or select an existing element to adjust it.':'Open a PDF, choose a tool, and click on the page to add your mark.');
+  $('panelHint').textContent=isImage(item)?'Drag to move. Drag the top dot to rotate or an edge to stretch.':item?(type==='text'?'Double-click to type directly on the page. The box grows as you type.':'Drag to move. Use the corner handle to resize.'):(state.pdf?'Choose a tool, or select an existing element to adjust it.':'Open a PDF, choose a tool, and click on the page to add your mark.');
   $('textProperties').hidden=!defaults&&type!=='text'; $('textContentFields').hidden=type!=='text'; $('markProperties').hidden=!defaults&&!['text','check','line'].includes(type); $('lineProperties').hidden=type!=='line'; $('imageProperties').hidden=!['image','signature'].includes(type); $('selectionActions').hidden=!item;
   const shape=defaults||['rect','ellipse'].includes(type)||['rect','ellipse'].includes(state.tool);$('shapeProperties').hidden=!shape;
   if(shape){const settings=['rect','ellipse'].includes(type)?item:state.defaults;$('shapeOutline').value=settings.outline;$('shapeFill').value=settings.fill;$('transparentFill').checked=settings.transparent;$('shapeFill').disabled=settings.transparent;$('shapeWidth').value=settings.lineWidth;}
@@ -95,7 +95,7 @@ async function renderPage() {
   const generation=++renderGeneration; state.rendering=true;
   try {
     if(renderTask){renderTask.cancel();try{await renderTask.promise;}catch{}}
-    textTask?.cancel();textLayer.replaceChildren();
+    textTask?.cancel();textLayer.replaceChildren();imageHandles.hidden=true;
     const {proxy:page,rotation}=await pageInfo(); if(generation!==renderGeneration)return;
     const base=page.getViewport({scale:1,rotation}); const area=$('canvasArea'), zoom=$('zoom').value;
     const inset=getComputedStyle(area);
@@ -163,6 +163,102 @@ function drawItem(ctx,item) {
 function itemPoint(item,x,y){const r=(item.angle||0)*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return {x:item.x+item.w/2+(x-item.w/2)*c-(y-item.h/2)*s,y:item.y+item.h/2+(x-item.w/2)*s+(y-item.h/2)*c};}
 function localPoint(item,p){const r=-(item.angle||0)*Math.PI/180,c=Math.cos(r),s=Math.sin(r),dx=p.x-item.x-item.w/2,dy=p.y-item.y-item.h/2;return{x:dx*c-dy*s+item.w/2,y:dx*s+dy*c+item.h/2};}
 function bounds(item){const ps=[itemPoint(item,0,0),itemPoint(item,item.w,0),itemPoint(item,0,item.h),itemPoint(item,item.w,item.h)];return{x:Math.min(...ps.map(p=>p.x)),y:Math.min(...ps.map(p=>p.y)),right:Math.max(...ps.map(p=>p.x)),bottom:Math.max(...ps.map(p=>p.y))};}
+function isImage(item) {
+  return item?.type==='image'||item?.type==='signature';
+}
+
+const imageHandles=document.createElement('div');
+imageHandles.className='image-handles';
+imageHandles.setAttribute('aria-hidden','true');
+imageHandles.hidden=true;
+$('pageWrap').append(imageHandles);
+
+const handleDirections={n:0,ne:45,e:90,se:135,s:180,sw:225,w:270,nw:315};
+const resizeCursors=['ns-resize','nesw-resize','ew-resize','nwse-resize'];
+for(const edge of Object.keys(handleDirections)) {
+  const handle=document.createElement('div');
+  handle.className='image-resize image-resize-'+edge;
+  handle.dataset.edge=edge;
+  imageHandles.append(handle);
+}
+const rotationHandle=document.createElement('div');
+rotationHandle.className='image-rotate';
+rotationHandle.title='Drag to rotate';
+imageHandles.append(rotationHandle);
+
+function showImageHandles(item) {
+  imageHandles.hidden=state.tool!=='select'||!isImage(item)||item.page!==state.page;
+  if(imageHandles.hidden)return;
+  const zoom=state.scale,angle=item.angle||0;
+  imageHandles.style.left=item.x*zoom+'px';
+  imageHandles.style.top=item.y*zoom+'px';
+  imageHandles.style.width=item.w*zoom+'px';
+  imageHandles.style.height=item.h*zoom+'px';
+  imageHandles.style.transform=`rotate(${angle}deg)`;
+  const dot=itemPoint(item,item.w/2,-25/zoom),margin=8/zoom;
+  const inside=dot.x<margin||dot.y<margin||dot.x>state.viewport.width-margin||dot.y>state.viewport.height-margin;
+  imageHandles.classList.toggle('rotation-inset',inside);
+  for(const element of imageHandles.querySelectorAll('[data-edge]')) {
+    const direction=Math.round((handleDirections[element.dataset.edge]+angle)/45);
+    element.style.cursor=resizeCursors[((direction%4)+4)%4];
+  }
+}
+
+imageHandles.addEventListener('pointerdown',event=>{
+  if(!state.pdf||state.busy||state.rendering||pinch||event.button!==0||
+    (event.pointerType==='touch'&&(!event.isPrimary||suppressTouchEdits)))return;
+  const edge=event.target.closest('[data-edge]')?.dataset.edge;
+  const rotate=event.target===rotationHandle;
+  const item=selected();
+  if(!(edge||rotate)||!isImage(item))return;
+  event.preventDefault();
+  commit();
+  if(event.isTrusted)overlay.setPointerCapture(event.pointerId);
+  drag={mode:rotate?'image-rotate':'image-resize',edge,p:point(event),original:clone(item),id:item.id};
+});
+
+function withinPage(item) {
+  const rect=bounds(item),page=state.viewport;
+  return rect.x>=-.01&&rect.y>=-.01&&rect.right<=page.width+.01&&rect.bottom<=page.height+.01;
+}
+
+function stretchImage(item,original,edge,start,pointer) {
+  const from=localPoint(original,start),to=localPoint(original,pointer);
+  const dx=to.x-from.x,dy=to.y-from.y;
+  const minW=Math.min(8,original.w),minH=Math.min(8,original.h);
+  const left=edge.includes('w')?Math.min(original.w-minW,dx):0;
+  const right=edge.includes('e')?Math.max(minW,original.w+dx):original.w;
+  const top=edge.includes('n')?Math.min(original.h-minH,dy):0;
+  const bottom=edge.includes('s')?Math.max(minH,original.h+dy):original.h;
+  function sizeAt(fraction) {
+    const x0=left*fraction,y0=top*fraction;
+    const x1=original.w+(right-original.w)*fraction,y1=original.h+(bottom-original.h)*fraction;
+    const center=itemPoint(original,(x0+x1)/2,(y0+y1)/2);
+    item.w=x1-x0;item.h=y1-y0;
+    item.x=center.x-item.w/2;item.y=center.y-item.h/2;
+  }
+  sizeAt(1);
+  if(withinPage(item))return;
+  // Stop the dragged edge at the page boundary without scaling the other axis.
+  let low=0,high=1;
+  for(let iteration=0;iteration<15;iteration++) {
+    const middle=(low+high)/2;
+    sizeAt(middle);
+    if(withinPage(item))low=middle;else high=middle;
+  }
+  sizeAt(low);
+}
+
+function rotateImage(item,original,start,pointer,snap) {
+  const cx=original.x+original.w/2,cy=original.y+original.h/2;
+  if(Math.hypot(pointer.x-cx,pointer.y-cy)<2)return;
+  const change=(Math.atan2(pointer.y-cy,pointer.x-cx)-Math.atan2(start.y-cy,start.x-cx))*180/Math.PI;
+  let angle=(original.angle||0)+change;
+  if(snap)angle=Math.round(angle/15)*15;
+  Object.assign(item,{x:original.x,y:original.y,w:original.w,h:original.h,angle:(angle+720)%360});
+  clampRect(item);
+}
+
 function redraw() {
   if(!state.viewport)return;
   overlayContext.setTransform(1,0,0,1,0,0);overlayContext.clearRect(0,0,overlay.width,overlay.height);
@@ -170,8 +266,12 @@ function redraw() {
   for(const item of currentItems())if(item.id!==state.editingText)drawItem(overlayContext,item);
   const item=selected(); if(item&&item.page===state.page){
     overlayContext.save();overlayContext.translate(item.x+item.w/2,item.y+item.h/2);overlayContext.rotate((item.angle||0)*Math.PI/180);overlayContext.lineWidth=1/state.scale;overlayContext.strokeStyle='#0c9b8f';overlayContext.setLineDash([4/state.scale,3/state.scale]);overlayContext.strokeRect(-item.w/2-2/state.scale,-item.h/2-2/state.scale,item.w+4/state.scale,item.h+4/state.scale);overlayContext.setLineDash([]);
-    const s=8/state.scale;overlayContext.fillStyle='#fff';overlayContext.fillRect(item.w/2-s/2,item.h/2-s/2,s,s);overlayContext.strokeRect(item.w/2-s/2,item.h/2-s/2,s,s);overlayContext.restore();
+    if(!isImage(item)) {
+      const s=8/state.scale;overlayContext.fillStyle='#fff';overlayContext.fillRect(item.w/2-s/2,item.h/2-s/2,s,s);overlayContext.strokeRect(item.w/2-s/2,item.h/2-s/2,s,s);
+    }
+    overlayContext.restore();
   }
+  showImageHandles(item);
   syncInline();
 }
 function point(event) { const rect=overlay.getBoundingClientRect();return {x:(event.clientX-rect.left)/state.scale,y:(event.clientY-rect.top)/state.scale}; }
@@ -189,7 +289,7 @@ overlay.addEventListener('pointerdown',event=>{
   }
   event.preventDefault();endText();commit();overlay.focus();if(event.isTrusted)overlay.setPointerCapture(event.pointerId);const p=point(event); const item=selected();
   if(state.tool==='select'){
-    const handle=item?itemPoint(item,item.w,item.h):null;if(item&&Math.hypot(p.x-handle.x,p.y-handle.y)<10/state.scale){drag={mode:'resize',p,original:clone(item),id:item.id};return;}
+    const handle=item&&!isImage(item)?itemPoint(item,item.w,item.h):null;if(handle&&Math.hypot(p.x-handle.x,p.y-handle.y)<10/state.scale){drag={mode:'resize',p,original:clone(item),id:item.id};return;}
     const found=currentItems().reverse().find(i=>hit(p,i));choose(found?.id??null);if(found)drag={mode:'move',p,original:clone(found),id:found.id};
   } else if(['line','rect','ellipse'].includes(state.tool)) {const line=newItem(state.tool,p);line.w=0;line.h=0;line.flip=false;state.items.push(line);state.selected=line.id;drag={mode:'draw',p,id:line.id};syncPanel();}
   else {const tool=state.tool;add(newItem(tool,p),tool==='text');}
@@ -199,10 +299,12 @@ overlay.addEventListener('pointermove',event=>{
   if(pendingTap?.pointer===event.pointerId&&Math.hypot(event.clientX-pendingTap.x,event.clientY-pendingTap.y)>10)
     pendingTap=null;
   if(!drag)return;const item=state.items.find(i=>i.id===drag.id);if(!item)return;const p=point(event),dx=p.x-drag.p.x,dy=p.y-drag.p.y;
+  if(drag.mode==='image-resize')stretchImage(item,drag.original,drag.edge,drag.p,p);
+  if(drag.mode==='image-rotate')rotateImage(item,drag.original,drag.p,p,event.shiftKey);
   if(drag.mode==='move'){item.x=drag.original.x+dx;item.y=drag.original.y+dy;clampRect(item);}
   if(drag.mode==='resize'){
     const original=drag.original,r=-(original.angle||0)*Math.PI/180,localDx=dx*Math.cos(r)-dy*Math.sin(r),localDy=dx*Math.sin(r)+dy*Math.cos(r);item.w=Math.max(8,original.w+localDx);
-    item.h=['image','signature','check'].includes(item.type)?item.w*original.h/original.w:Math.max(item.type==='text'?item.size*1.35:0,original.h+localDy);
+    item.h=item.type==='check'?item.w*original.h/original.w:Math.max(item.type==='text'?item.size*1.35:0,original.h+localDy);
     const anchor=itemPoint(original,0,0),a=-r,c=Math.cos(a),s=Math.sin(a);item.x=anchor.x+item.w/2*c-item.h/2*s-item.w/2;item.y=anchor.y+item.w/2*s+item.h/2*c-item.h/2;
     if(item.type==='text')item.autoSize=false;clampRect(item);
   }
@@ -288,7 +390,24 @@ async function importImage(data,kind='image',options={}) {
   try{const original=await getImage(data),canvas=document.createElement('canvas'),ratio=Math.min(1,2048/Math.max(original.width,original.height));canvas.width=Math.round(original.width*ratio);canvas.height=Math.round(original.height*ratio);canvas.getContext('2d').drawImage(original,0,0,canvas.width,canvas.height);const src=canvas.toDataURL('image/png');if(data!==src)imageCache.delete(data);const image=await getImage(src);const w=Math.min(kind==='signature'?180:220,state.viewport.width*.65,state.viewport.height*.65*image.width/image.height),h=w*image.height/image.width;const signatureId=kind==='signature'?(options.signatureId||rememberSignature(src,options.name)):undefined;add({id:++uid,page:state.page,type:kind,x:(state.viewport.width-w)/2,y:(state.viewport.height-h)/2,w,h,src,signatureId,angle:0});}
   catch(error){toast('Could not import the image: '+error.message,true);}
 }
-$('removeWhite').onclick=async()=>{const item=selected();if(!item?.src)return;const image=await getImage(item.src),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);for(let i=0;i<pixels.data.length;i+=4){const light=Math.min(pixels.data[i],pixels.data[i+1],pixels.data[i+2]);if(light>220)pixels.data[i+3]=Math.round(pixels.data[i+3]*(255-light)/35);}ctx.putImageData(pixels,0,0);const trimmed=trimCanvas(canvas);if(!trimmed)return toast('No visible ink was found.');const src=trimmed.toDataURL('image/png');await getImage(src);if(selected()?.id!==item.id)return;edit(current=>{current.src=src;current.h=current.w*trimmed.height/trimmed.width;clampRect(current);});const saved=state.signatures.find(s=>s.id===item.signatureId);if(saved){saved.src=src;persistSignatures();}};
+$('removeWhite').onclick=async()=>{
+  const item=selected();
+  if(!isImage(item))return;
+  try {
+    const source=await getImage(item.src);
+    if(selected()?.id!==item.id)return;
+    showBackgroundPreview(source,{title:'Remove white background',applyLabel:'Apply',remove:true,
+      async apply(canvas) {
+        const src=canvas.toDataURL('image/png');
+        await getImage(src);
+        if(selected()?.id!==item.id)return;
+        edit(current=>{current.src=src;});
+        const saved=state.signatures.find(signature=>signature.id===item.signatureId);
+        if(saved){saved.src=src;persistSignatures();}
+      }
+    });
+  } catch(error) { toast('Could not open the image. '+error.message,true); }
+};
 
 let signing=false,signatureHasInk=false;
 const sig=$('signatureCanvas'),sigCtx=sig.getContext('2d');
@@ -638,46 +757,77 @@ function signatureLibrary() {
   };
 }
 
-function removeWhite(canvas) {
-  const ctx=canvas.getContext('2d');
-  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
-  for(let i=0;i<pixels.data.length;i+=4) {
-    const light=Math.min(pixels.data[i],pixels.data[i+1],pixels.data[i+2]);
-    if(light>220)pixels.data[i+3]=Math.round(pixels.data[i+3]*(255-light)/35);
+// Keep the white-only behavior at zero. Higher values lower the luminance
+// cutoff while leaving darker and strongly colored ink alone.
+function attenuatePaper(pixels,strength) {
+  const white=255-.9*strength,ink=white-35;
+  let visible=false;
+  for(let i=0;i<pixels.length;i+=4) {
+    const light=Math.min(pixels[i],pixels[i+1],pixels[i+2]);
+    if(light>ink)pixels[i+3]=Math.round(pixels[i+3]*Math.max(0,(white-light)/35));
+    if(pixels[i+3]>12)visible=true;
   }
-  ctx.putImageData(pixels,0,0);
+  return visible;
+}
+
+function showBackgroundPreview(original,options) {
+  const dialog=$('signatureImportDialog'),canvas=$('signaturePreview');
+  const remove=$('removeSignatureWhite'),strength=$('backgroundStrength');
+  const strengthValue=$('backgroundStrengthValue'),confirm=$('importSignatureConfirm');
+  const message=$('signatureImportStatus');
+  const ratio=Math.min(1,2048/Math.max(original.width,original.height));
+  canvas.width=Math.max(1,Math.round(original.width*ratio));
+  canvas.height=Math.max(1,Math.round(original.height*ratio));
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(original,0,0,canvas.width,canvas.height);
+  const source=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const preview=ctx.createImageData(canvas.width,canvas.height);
+  remove.checked=options.remove;
+  strength.value='0';
+  $('backgroundDialogTitle').textContent=options.title;
+  confirm.textContent=options.applyLabel;
+  let frame=0;
+  function redrawPreview() {
+    cancelAnimationFrame(frame);
+    frame=0;
+    $('backgroundStrengthControl').hidden=!remove.checked;
+    strengthValue.value=strength.value+'%';
+    if(remove.checked) {
+      preview.data.set(source.data);
+      confirm.disabled=!attenuatePaper(preview.data,Number(strength.value));
+      ctx.putImageData(preview,0,0);
+    } else {
+      confirm.disabled=false;
+      ctx.putImageData(source,0,0);
+    }
+    message.textContent=confirm.disabled?'No visible ink remains. Lower the slider or turn removal off.':
+      remove.checked?'The checkerboard shows transparent areas.':'';
+  }
+  remove.onchange=redrawPreview;
+  strength.oninput=()=>{
+    strengthValue.value=strength.value+'%';
+    if(!frame)frame=requestAnimationFrame(redrawPreview);
+  };
+  dialog.onclose=()=>cancelAnimationFrame(frame);
+  confirm.onclick=async()=>{
+    if(frame)redrawPreview();
+    if(confirm.disabled)return;
+    const cleaned=options.trim&&remove.checked?trimCanvas(canvas):canvas;
+    if(!cleaned)return;
+    dialog.close();
+    try { await options.apply(cleaned); }
+    catch(error) { toast('Could not apply the background change. '+error.message,true); }
+  };
+  redrawPreview();
+  dialog.showModal();
 }
 
 async function previewSignature(file) {
   if(!state.pdf||state.readOnly)return;
   const original=await getImage(await fileDataUrl(file));
-  const canvas=$('signaturePreview');
-  const remove=$('removeSignatureWhite');
-  const confirm=$('importSignatureConfirm');
-  const message=$('signatureImportStatus');
-  const ratio=Math.min(1,2048/Math.max(original.width,original.height));
-  canvas.width=Math.max(1,Math.round(original.width*ratio));
-  canvas.height=Math.max(1,Math.round(original.height*ratio));
-  remove.checked=false;
-  let cleaned;
-  function redrawPreview() {
-    const ctx=canvas.getContext('2d');
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.drawImage(original,0,0,canvas.width,canvas.height);
-    if(remove.checked)removeWhite(canvas);
-    cleaned=remove.checked?trimCanvas(canvas):canvas;
-    confirm.disabled=!cleaned;
-    message.textContent=cleaned?'The checkerboard shows transparent areas.':'No visible ink remains.';
-  }
-  remove.onchange=redrawPreview;
-  confirm.onclick=async()=>{
-    if(!cleaned)return;
-    const data=cleaned.toDataURL('image/png');
-    $('signatureImportDialog').close();
-    await importImage(data,'signature',{name:file.name.replace(/\.[^.]+$/,'')});
-  };
-  redrawPreview();
-  $('signatureImportDialog').showModal();
+  showBackgroundPreview(original,{title:'Import signature',applyLabel:'Save & use',remove:false,trim:true,
+    apply:canvas=>importImage(canvas.toDataURL('image/png'),'signature',{name:file.name.replace(/\.[^.]+$/,'')})
+  });
 }
 
 function clearPrint() {

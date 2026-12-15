@@ -310,3 +310,37 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   font-weight: 400;
   letter-spacing: 0;
 }
+
+.background-strength { margin-top: 12px; }
+.background-strength label { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.background-strength input { width: 100%; min-height: 30px; accent-color: var(--accent); }
+.background-strength small { color: var(--muted); font-size: 12px; }
+
+.image-handles { position: absolute; z-index: 5; pointer-events: none; --handle-size: 8px; }
+.image-resize,.image-rotate { position: absolute; pointer-events: auto; touch-action: none; }
+.image-resize::after,.image-rotate::after {
+  content: ''; position: absolute; top: 50%; left: 50%;
+  width: var(--handle-size); height: var(--handle-size);
+  border: 1px solid var(--accent); border-radius: 2px; background: white;
+  transform: translate(-50%,-50%);
+}
+.image-resize-n,.image-resize-s { left: 8px; right: 8px; height: 16px; }
+.image-resize-n { top: -8px; }
+.image-resize-s { bottom: -8px; }
+.image-resize-w,.image-resize-e { top: 8px; bottom: 8px; width: 16px; }
+.image-resize-w { left: -8px; }
+.image-resize-e { right: -8px; }
+.image-resize-ne,.image-resize-nw,.image-resize-se,.image-resize-sw { width: 16px; height: 16px; }
+.image-resize-ne,.image-resize-se { right: -8px; }
+.image-resize-nw,.image-resize-sw { left: -8px; }
+.image-resize-ne,.image-resize-nw { top: -8px; }
+.image-resize-se,.image-resize-sw { bottom: -8px; }
+.image-rotate { top: -25px; left: 50%; width: 24px; height: 24px; transform: translate(-50%,-50%); cursor: grab; }
+.image-rotate:active { cursor: grabbing; }
+.image-rotate::after { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid white; box-shadow: 0 0 0 1px var(--accent); }
+.image-rotate::before {
+  content: ''; position: absolute; left: calc(50% - .5px); top: calc(50% + 7px);
+  height: 18px; width: 1px; background: var(--accent); pointer-events: none;
+}
+.rotation-inset .image-rotate { top: 24px; }
+.rotation-inset .image-rotate::before { top: auto; bottom: calc(50% + 7px); height: 17px; }
