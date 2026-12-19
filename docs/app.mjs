@@ -452,7 +452,7 @@ $('closeSignature').onclick=()=>$('signatureDialog').close();
 
 function updatePageSummary() {
   if(!state.pdf) {
-    $('pagesSummary').textContent='Open a PDF to rotate, merge, split, or delete pages.';
+    $('pagesSummary').textContent='Open a PDF to add, rotate, merge, split, or delete pages.';
     return;
   }
   const page=`Page ${state.page} of ${pageCount()}.`;
@@ -462,10 +462,56 @@ function updatePageSummary() {
 function parsePageRange(value){const result=new Set();const parts=value.trim().split(',');if(!value.trim())throw Error('Enter at least one page number.');for(const part of parts){const match=/^(\d+)\s*(?:-\s*(\d+))?$/.exec(part.trim());if(!match)throw Error('Use page numbers or ranges, for example 1, 3-5.');const start=Number(match[1]),end=Number(match[2]||match[1]);if(start<1||end>pageCount()||start>end)throw Error(`Choose pages between 1 and ${pageCount()}, with ranges in ascending order.`);for(let p=start;p<=end;p++)result.add(p);}return [...result].sort((a,b)=>a-b);}
 async function rotatePage(delta=90){if(!state.pdf||state.busy)return;endText();commit();busy(true,'Rotating page…');try{const {proxy,rotation}=await pageInfo();const v=proxy.getViewport({scale:1,rotation});let width=v.width,height=v.height;const turns=((delta/90)%4+4)%4;for(let turn=0;turn<turns;turn++){for(const item of currentItems()){const cx=item.x+item.w/2,cy=item.y+item.h/2;item.x=height-cy-item.w/2;item.y=cx-item.h/2;item.angle=((item.angle||0)+90)%360;if(item.type==='text')setTextAnchor(item);}[width,height]=[height,width];}state.pages[state.page-1].rotation=(state.pages[state.page-1].rotation+delta+360)%360;commit();await renderPage();}catch(error){toast(error.message,true);}finally{busy(false);}}
 async function deletePageNumbers(numbers){if(!state.pdf||state.busy)return;const remove=new Set(numbers);if([...remove].some(p=>!Number.isInteger(p)||p<1||p>pageCount()))throw Error('Invalid page selection.');if(remove.size>=pageCount())throw Error('Keep at least one page in this document.');endText();commit();const map=new Map();state.pages=state.pages.filter((entry,index)=>{if(remove.has(index+1))return false;map.set(index+1,map.size+1);return true;});state.items=state.items.filter(item=>!remove.has(item.page));for(const item of state.items)item.page=map.get(item.page);state.page=map.get(state.page)||Math.min(state.page,pageCount());state.selected=null;commit();syncPanel();await renderPage();}
+async function insertPdfPages(bytes,position) {
+  const loading=pdfjs.getDocument(pdfOptions(bytes));
+  let proxy;
+  try {
+    proxy=await loading.promise;
+    await proxy.getPage(1);
+  } catch(error) {
+    await loading.destroy().catch(()=>{});
+    throw error;
+  }
+  const source=crypto.randomUUID();
+  const at=Math.max(0,Math.min(pageCount(),position));
+  const inserted=Array.from({length:proxy.numPages},(_,index)=>({source,index,rotation:0}));
+  state.sources.set(source,{bytes,pdf:proxy});
+  state.pages.splice(at,0,...inserted);
+  for(const item of state.items)if(item.page>at)item.page+=inserted.length;
+  state.page=at+1;
+  state.selected=null;
+  commit();
+  syncPanel();
+  await renderPage();
+  return inserted.length;
+}
 async function mergeDocument(message,position=state.mergeAt??pageCount()){
-  if(!state.pdf)return;endText();commit();busy(true,'Merging PDF…');let proxy;
-  try{await ensureEditor();const bytes=message.bytes,check=await PDFDocument.load(bytes,{updateMetadata:false});if(!check.getPageCount())throw Error('The selected PDF has no pages.');proxy=await pdfjs.getDocument(pdfOptions(bytes)).promise;await proxy.getPage(1);const source=crypto.randomUUID(),at=Math.max(0,Math.min(pageCount(),position));state.sources.set(source,{bytes,pdf:proxy});const inserted=Array.from({length:proxy.numPages},(_,index)=>({source,index,rotation:0}));state.pages.splice(at,0,...inserted);for(const item of state.items)if(item.page>at)item.page+=inserted.length;state.page=at+1;state.selected=null;commit();syncPanel();await renderPage();toast(`Merged ${inserted.length} page${inserted.length===1?'':'s'} from ${message.name}.`);
-  }catch(error){if(proxy&&![...state.sources.values()].some(s=>s.pdf===proxy))await proxy.loadingTask.destroy();toast('Could not merge this PDF. '+error.message,true);}finally{state.mergeAt=null;busy(false);}
+  if(!state.pdf)return;endText();commit();busy(true,'Merging PDF…');
+  try {
+    await ensureEditor();
+    const check=await PDFDocument.load(message.bytes,{updateMetadata:false});
+    if(!check.getPageCount())throw Error('The selected PDF has no pages.');
+    const count=await insertPdfPages(message.bytes,position);
+    toast(`Merged ${count} page${count===1?'':'s'} from ${message.name}.`);
+  } catch(error) {
+    toast('Could not merge this PDF. '+error.message,true);
+  } finally {state.mergeAt=null;busy(false);}
+}
+async function insertBlankPage(offset) {
+  if(!state.pdf||state.busy||state.readOnly)return;
+  $('pagesDialog').close();
+  endText();
+  commit();
+  busy(true,'Adding blank page…');
+  try {
+    const position=state.page-1+offset;
+    const {proxy,rotation}=await pageInfo();
+    const {width,height}=proxy.getViewport({scale:1,rotation});
+    await insertPdfPages(await blankPdfBytes([width,height]),position);
+    $('canvasArea').scrollTo(0,0);
+  } catch(error) {
+    toast('Could not add a blank page. '+error.message,true);
+  } finally {busy(false);}
 }
 function pageAction(callback){$('rangeError').hidden=true;try{const result=callback();if(result?.catch)result.catch(error=>{$('rangeError').textContent=error.message;$('rangeError').hidden=false;});}catch(error){$('rangeError').textContent=error.message;$('rangeError').hidden=false;}}
 $('pages').onclick=()=>{
@@ -473,6 +519,7 @@ $('pages').onclick=()=>{
   const hasPdf=!!state.pdf;
   $('openPagesPdf').hidden=hasPdf;
   $('pageOptions').hidden=!hasPdf;
+  $('insertPageSection').hidden=state.readOnly;
   $('mergeSection').hidden=state.readOnly;
   $('pageRangeSection').hidden=state.readOnly;
   if(hasPdf) {
@@ -488,6 +535,8 @@ $('openPagesPdf').onclick=()=>{
   $('pdfFile').click();
 };
 $('closePages').onclick=()=>$('pagesDialog').close();$('rotateQuick').onclick=()=>rotatePage(90);$('rotateQuickLeft').onclick=()=>rotatePage(-90);$('rotateLeft').onclick=()=>rotatePage(-90);$('rotateRight').onclick=()=>rotatePage(90);
+$('insertPageBefore').onclick=()=>insertBlankPage(0);
+$('insertPageAfter').onclick=()=>insertBlankPage(1);
 $('mergePDF').onclick=()=>{state.mergeAt=$('mergePosition').value==='end'?pageCount():state.page;$('pagesDialog').close();$('mergeFile').click();};
 $('deletePages').onclick=()=>pageAction(async()=>{const numbers=parsePageRange($('pageRange').value);await deletePageNumbers(numbers);$('pageRange').value=String(state.page);toast(`Deleted ${numbers.length} page${numbers.length===1?'':'s'}. Ctrl+Z restores them.`);});
 $('extractPages').onclick=()=>pageAction(()=>{const numbers=parsePageRange($('pageRange').value),remove=$('removeExtracted').checked;if(remove&&numbers.length===pageCount())throw Error('To export all pages, uncheck “Remove extracted pages”. Splitting must leave at least one page.');state.pendingSplit={numbers,remove};$('pagesDialog').close();savePdf(true);});
@@ -649,16 +698,21 @@ function shortcut(action) {
   else savePdf(action==='saveAs');
 }
 
+async function blankPdfBytes(size) {
+  await ensureEditor();
+  const blank=await PDFDocument.create();
+  blank.addPage(size);
+  return await blank.save();
+}
+
 async function newDocument() {
   if(state.busy)return;
   if(hasEdits()&&!window.confirm('Start a new PDF and discard unsaved changes?'))return;
   busy(true,'Creating a blank PDF…');
   try {
-    await ensureEditor();
-    const blank=await PDFDocument.create();
-    blank.addPage([595.28,841.89]); // A4 portrait, in PDF points.
     const name='Untitled.pdf';
-    await openDocument({name,path:name,bytes:await blank.save(),isNew:true});
+    const bytes=await blankPdfBytes([595.28,841.89]); // A4 portrait, in PDF points.
+    await openDocument({name,path:name,bytes,isNew:true});
   } catch(error) {
     toast('Could not create a blank PDF. '+error.message,true);
   } finally { busy(false); }
