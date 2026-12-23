@@ -359,3 +359,75 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 #savePdfDialog .dialog-actions { flex-wrap: wrap; justify-content: flex-end; }
 #savePdfDialog .button { min-height: 42px; display: inline-flex; align-items: center; text-decoration: none; }
 #downloadPdf:focus-visible { outline: 2px solid #21a89e; outline-offset: 3px; }
+
+.viewer { display: flex; flex: 1; min-height: 0; min-width: 0; }
+#viewerSide, #mobileHistory { display: none; }
+#documentSidebar {
+  flex: 0 0 clamp(204px, 19vw, 250px);
+  overflow-y: auto;
+  min-height: 0;
+  background: white;
+  border-left: 1px solid var(--border);
+}
+#documentSidebar .inspector { width: 100%; max-height: none; border: 0; overflow: visible; }
+#documentSidebar .topbar {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 12px;
+  align-items: stretch;
+}
+#documentSidebar .brand { font-size: 19px; }
+#documentSidebar .file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+#documentSidebar .topbar .button { min-width: 0; min-height: 36px; gap: 5px; padding: 6px; font-size: 12px; }
+#documentSidebar .document-bar { display: flex; flex-direction: column; padding: 8px 12px; gap: 6px; }
+#documentSidebar .page-commands { gap: 4px; }
+#documentSidebar .command-group { border: 0; padding: 0; }
+#documentSidebar .document-bar #zoom { display: block; }
+#documentSidebar .document-bar .pages-button { width: 100%; }
+#documentSidebar footer { height: auto; padding: 10px 12px; flex-direction: column; align-items: start; }
+#documentSidebar footer #hint { white-space: normal; }
+.image-handles.rotation-only .image-resize { display: none; }
+#saveCopyName { overflow-wrap: anywhere; }
+
+@media (max-width: 760px), (max-height: 560px) and (pointer: coarse) {
+  #documentSidebar { display: none; }
+  .has-pdf #viewerSide {
+    display: flex;
+    flex: 0 0 49px;
+    flex-direction: column;
+    background: white;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+  }
+  .has-pdf .topbar .file-actions { display: none; }
+  .has-pdf #mobileHistory {
+    display: flex;
+    grid-row: 1;
+    grid-column: 2;
+  }
+  #mobileHistory button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    background: transparent;
+    border: 0;
+    border-radius: 7px;
+  }
+  #mobileHistory button:hover:not(:disabled) { background: #edf4f4; }
+  #mobileHistory .ui-icon { width: 20px; height: 20px; }
+  #viewerSide .document-bar, #viewerSide .page-commands, #viewerSide .command-group,
+  #viewerSide .page-count {
+    flex-direction: column;
+    align-items: center;
+  }
+  #viewerSide .document-bar { display: flex; padding: 4px 0; gap: 3px; flex: 0 0 auto; }
+  #viewerSide .document-bar button { width: 42px; }
+  #viewerSide .page-commands { gap: 3px; }
+  #viewerSide .document-bar .pages-button { min-width: 0; padding: 0; }
+  #viewerSide .document-bar .pages-button span, #viewerSide #mobileEditing span { display: none; }
+  #viewerSide .page-count input { appearance: textfield; width: 38px; }
+  #viewerSide .page-count input::-webkit-inner-spin-button { appearance: none; }
+  .has-pdf #viewerSide #mobileEditing { display: flex !important; flex-direction: column; gap: 4px; padding: 4px 3px; }
+  .has-pdf #viewerSide #mobileEditing .button { width: 42px; }
+}

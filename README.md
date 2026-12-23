@@ -7,7 +7,7 @@ A lightweight, offline PDF editor for Windows x64. Add English and Hebrew text, 
 - [Open Paperlight in your browser](https://gmndaniel.github.io/Paperlight/)
 - [Download the Windows desktop app](https://github.com/gmndaniel/Paperlight/releases/latest)
 
-The browser edition opens and edits PDFs on your device. Saved signatures stay in that browser. **Save** and **Save as…** use your browser’s file picker when available. Otherwise, choose **Download PDF** or use **Save or share…** to save through your device’s share menu. **Print** opens your browser’s print dialog.
+The browser edition opens and edits PDFs on your device. Saved signatures stay in that browser. **Save** writes to the open file when your browser grants write access. **Save as…** chooses a new file or lets you name a downloaded copy. For PDFs opened without write access, you can download a copy or use your device’s share menu. **Print** opens your browser’s print dialog.
 
 The static web edition is in `docs/` and is published by GitHub Pages. To preview it locally, run `python -m http.server --directory docs 8080` and open `http://localhost:8080/`.
 
@@ -35,7 +35,7 @@ Set `source/version.txt` to the release version before building. For a tag such 
 
 ## Saving PDFs
 
-Save As opens the Windows file picker first. Saved additions are flattened into the PDF, and original PDF text stays selectable. Use the Rotate Left and Rotate Right buttons next to Pages to turn the current page. Protected PDFs that open without a password are read-only in Paperlight and support on-screen rotation. Editing, copying, and saving are disabled for these files. Password-required PDFs need an unlocked copy. XFA forms are unsupported.
+Save writes to the current PDF. Save As opens the Windows file picker to choose a new file. Saved additions are flattened into the PDF, and original PDF text stays selectable. Use the Rotate Left and Rotate Right buttons next to Pages to turn the current page, or drag the dot on a selected shape or image to turn that object. Protected PDFs that open without a password are read-only in Paperlight and support on-screen rotation. Editing, copying, and saving are disabled for these files. Password-required PDFs need an unlocked copy. XFA forms are unsupported.
 
 ## License
 

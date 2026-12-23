@@ -39,25 +39,28 @@ namespace PaperlightNative {
   bool restartingForUpdate;
   Document doc;int current;IntPtr page,textPage,form,formInfo;Bitmap raster;float zoom=1;bool fit=true;
   Panel viewport;Welcome welcome;Canvas canvas;FlowLayoutPanel toolbar,tools,properties;Label status,documentTitle,pageLabel,inspectorTitle;FlowLayoutPanel documentBar;Button saveButton,saveAsButton,printButton,rotateLeftButton,rotateRightButton,pagesButton;ToolTip tips=new ToolTip();ComboBox fontSize,alignment,direction;CheckBox bold,transparent;Button ink,fill;NumericUpDown stroke;
-  TextBox edit;Mark selected;string tool="Select",pendingImage="",clipboard="";PointF origin,last;bool dragging,resizing,drawing,selecting,changed,loading;int textStart=-1,textEnd=-1;Timer renderTimer;
+  TextBox edit;Mark selected;string tool="Select",pendingImage="",clipboard="";PointF origin,last;bool dragging,resizing,rotating,drawing,selecting,changed,loading;float rotationStart;int textStart=-1,textEnd=-1;Timer renderTimer;
   public Editor(string path){Text="Paperlight Native";Width=1200;Height=850;MinimumSize=new Size(1050,720);StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;Font=new Font("Segoe UI",9);BackColor=Color.White;ForeColor=Theme.Ink;Icon=new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Paperlight.ico"));
-   toolbar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=80,Padding=new Padding(18,9,12,8),WrapContents=false,BackColor=Color.White};
-   toolbar.Controls.Add(new Brand());Add(toolbar,"Open",delegate{OpenDialog();});saveButton=Add(toolbar,"Save",delegate{Save(false);});saveAsButton=Add(toolbar,"Save as…",delegate{Save(true);});printButton=Add(toolbar,"Print",Print);
-   documentTitle=new Label{Text="A little lighter. A lot simpler.",AutoEllipsis=true,Width=180,Height=42,TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(20,9,0,0)};toolbar.Controls.Add(documentTitle);
+   toolbar=new FlowLayoutPanel{Width=212,Height=186,Margin=new Padding(0),BackColor=Color.White};
+   toolbar.Controls.Add(new Brand{Margin=new Padding(0)});Add(toolbar,"Open",delegate{OpenDialog();});saveButton=Add(toolbar,"Save",delegate{Save(false);});saveAsButton=Add(toolbar,"Save as…",delegate{Save(true);});printButton=Add(toolbar,"Print",Print);
    Add(toolbar,"About",ShowAbout);
-   documentBar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=54,Padding=new Padding(16,7,8,6),WrapContents=false,BackColor=Color.FromArgb(250,252,252)};
-   Add(documentBar,"Undo",delegate{Undo(false);});Add(documentBar,"Redo",delegate{Undo(true);});Divider(documentBar);Add(documentBar,"◀",delegate{Go(current-1);});
-   pageLabel=new Label{Text="No document",Width=100,Height=34,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Theme.Muted,Margin=new Padding(1)};documentBar.Controls.Add(pageLabel);Add(documentBar,"▶",delegate{Go(current+1);});Divider(documentBar);
-   Add(documentBar,"−",delegate{ZoomAt(1/1.2f,new Point(canvas.Width/2,canvas.Height/2));});Add(documentBar,"+",delegate{ZoomAt(1.2f,new Point(canvas.Width/2,canvas.Height/2));});Add(documentBar,"Fit",delegate{CommitText();fit=true;LayoutPage(true);});Divider(documentBar);
+   documentTitle=new Label{Text="No PDF open",AutoEllipsis=true,Width=208,Height=27,TextAlign=ContentAlignment.MiddleLeft,ForeColor=Theme.Muted,Margin=new Padding(2,0,0,0)};toolbar.Controls.Add(documentTitle);
+   documentBar=new FlowLayoutPanel{Width=212,Height=108,Margin=new Padding(0,0,0,8),BackColor=Color.FromArgb(250,252,252)};
+   Add(documentBar,"Undo",delegate{Undo(false);});Add(documentBar,"Redo",delegate{Undo(true);});
+   Add(documentBar,"−",delegate{ZoomAt(1/1.2f,new Point(canvas.Width/2,canvas.Height/2));});Add(documentBar,"+",delegate{ZoomAt(1.2f,new Point(canvas.Width/2,canvas.Height/2));});
+   documentBar.SetFlowBreak(Add(documentBar,"Fit",delegate{CommitText();fit=true;LayoutPage(true);}),true);
+   Add(documentBar,"◀",delegate{Go(current-1);});
+   pageLabel=new Label{Text="No document",Width=126,Height=34,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Theme.Muted,Margin=new Padding(1)};documentBar.Controls.Add(pageLabel);
+   documentBar.SetFlowBreak(Add(documentBar,"▶",delegate{Go(current+1);}),true);
    rotateLeftButton=Add(documentBar,"Rotate left",delegate{RotatePage(-1);});
    rotateRightButton=Add(documentBar,"Rotate right",delegate{RotatePage(1);});
    pagesButton=Add(documentBar,"Pages…",delegate{PageMenu();});
    tools=new FlowLayoutPanel{Dock=DockStyle.Left,Width=88,FlowDirection=FlowDirection.TopDown,Padding=new Padding(8,14,8,8),WrapContents=false,AutoScroll=true,BackColor=Color.White};
    foreach(string name in new[]{"Select","Text","Check","Line","Rectangle","Ellipse","Image","Signature"}){string n=name;var b=Add(tools,n,delegate{ChooseTool(n);});b.Width=68;}
-   properties=new FlowLayoutPanel{Dock=DockStyle.Right,Width=248,FlowDirection=FlowDirection.TopDown,Padding=new Padding(22,22,20,12),WrapContents=false,AutoScroll=true,BackColor=Color.White};
-   properties.Controls.Add(new Label{Text="MAKE IT YOURS",ForeColor=Theme.Accent,Font=new Font("Segoe UI",8,FontStyle.Bold),Width=200,Height=22});
+   properties=new FlowLayoutPanel{Dock=DockStyle.Right,Width=256,FlowDirection=FlowDirection.TopDown,Padding=new Padding(14,9,10,12),WrapContents=false,AutoScroll=true,BackColor=Color.White};
+   properties.Controls.Add(toolbar);
+   properties.Controls.Add(documentBar);
    inspectorTitle=new Label{Text="Document tools",Font=new Font("Segoe UI",16,FontStyle.Bold),Width=202,Height=38,Margin=new Padding(0,4,0,0)};properties.Controls.Add(inspectorTitle);
-   properties.Controls.Add(new Label{Text="Add the finishing touches.",ForeColor=Theme.Muted,Width=202,Height=28,Margin=new Padding(0,0,0,4)});
    LabelAt("Text size");fontSize=new ComboBox{Width=198,Text="16",FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",10),BackColor=Color.FromArgb(248,250,251)};fontSize.Items.AddRange(new object[]{"8","10","12","14","16","18","24","32","48","72"});properties.Controls.Add(fontSize);
    bold=new CheckBox{Text="Bold text",AutoSize=true,FlatStyle=FlatStyle.Flat,ForeColor=Theme.Ink,Margin=new Padding(3,10,3,3)};properties.Controls.Add(bold);LabelAt("Text direction");direction=Combo(new[]{"English · LTR","Hebrew · RTL"});LabelAt("Alignment");alignment=Combo(new[]{"Left","Center","Right"});
    ink=Add(properties,"Text / outline color",delegate{PickColor(ink);});ink.BackColor=Color.FromArgb(23,46,56);ink.ForeColor=Color.White;fill=Add(properties,"Fill color",delegate{PickColor(fill);});fill.BackColor=Color.FromArgb(184,233,217);
@@ -65,17 +68,18 @@ namespace PaperlightNative {
    Add(properties,"Duplicate",delegate{if(selected==null)return;CommitText();doc.Before();var copy=selected.Copy();copy.X+=15;copy.Y+=15;doc.Pages[current].Marks.Add(copy);selected=copy;textStart=textEnd=-1;canvas.Invalidate();UpdateStatus();});Add(properties,"Delete element",delegate{DeleteMark();});var note=new Label{Text="QUICK TIPS\n\nCtrl + scroll to zoom\nDouble-click to select a word\nEsc to finish typing",ForeColor=Theme.Muted,Font=new Font("Segoe UI",8),AutoSize=false,Width=200,Height=105,Margin=new Padding(0,20,0,0)};properties.Controls.Add(note);
    viewport=new Panel{Dock=DockStyle.Fill,AutoScroll=true,BackColor=Theme.Canvas};canvas=new Canvas{Owner=this,Visible=false,Location=new Point(16,16),Size=new Size(600,780)};viewport.Controls.Add(canvas);welcome=new Welcome{Dock=DockStyle.Fill};welcome.OpenRequested+=delegate{Try(OpenDialog);};viewport.Controls.Add(welcome);welcome.BringToFront();
    viewport.Paint+=delegate(object sender,PaintEventArgs e){if(doc==null)return;var r=canvas.Bounds;for(int n=8;n>=1;n--)using(var shadow=new SolidBrush(Color.FromArgb(3,30,60,70)))e.Graphics.FillRectangle(shadow,r.X-n,r.Y-n+3,r.Width+n*2,r.Height+n*2);};
-   toolbar.Paint+=delegate(object sender,PaintEventArgs e){using(var pen=new Pen(Theme.Border))e.Graphics.DrawLine(pen,0,toolbar.Height-1,toolbar.Width,toolbar.Height-1);};
-   status=new Label{Dock=DockStyle.Bottom,Height=32,Padding=new Padding(18,8,0,0),ForeColor=Theme.Muted,BackColor=Color.FromArgb(249,251,251),Font=new Font("Segoe UI",8),Text="Open a PDF to start.                                         Private by design · Files stay on your computer"};var main=new Panel{Dock=DockStyle.Fill};main.Controls.Add(viewport);main.Controls.Add(documentBar);Controls.Add(main);Controls.Add(properties);Controls.Add(tools);Controls.Add(toolbar);Controls.Add(status);
+   status=new Label{Width=208,Height=32,AutoEllipsis=true,ForeColor=Theme.Muted,Font=new Font("Segoe UI",8),Text="PDFs stay on your computer."};
+   properties.Controls.Add(status);
+   properties.Controls.SetChildIndex(status,2);
+   Controls.Add(viewport);Controls.Add(properties);Controls.Add(tools);
    renderTimer=new Timer{Interval=100};renderTimer.Tick+=delegate{renderTimer.Stop();Render();};viewport.Resize+=delegate{if(fit&&doc!=null){CommitText();LayoutPage(false);}};
    fontSize.TextChanged+=delegate{UpdateMarkStyle();};alignment.SelectedIndexChanged+=delegate{UpdateMarkStyle();};direction.SelectedIndexChanged+=delegate{UpdateMarkStyle();};bold.CheckedChanged+=delegate{UpdateMarkStyle();};transparent.CheckedChanged+=delegate{UpdateMarkStyle();};stroke.ValueChanged+=delegate{UpdateMarkStyle();};
    UpdateStatus();
    FormClosing+=delegate(object s,FormClosingEventArgs e){if(!restartingForUpdate&&!MayClose())e.Cancel=true;};FormClosed+=delegate{ClosePage();if(doc!=null)doc.Dispose();};Shown+=delegate{if(!string.IsNullOrEmpty(path))Try(delegate{Open(path);});};
   }
-  void Divider(Control parent){parent.Controls.Add(new Panel{Width=1,Height=24,BackColor=Theme.Border,Margin=new Padding(8,6,8,0)});}
   Button Add(Control parent,string text,Action action){var b=new ModernButton{Text=text,Glyph=text};
    if(parent==tools){b.Tool=true;b.Size=new Size(68,62);b.Margin=new Padding(0,0,0,5);b.Selected=text=="Select";}
-   else if(parent==toolbar){b.Size=new Size(text=="Save as…"?124:104,40);b.Margin=new Padding(4,10,4,0);b.Primary=text=="Save";}
+   else if(parent==toolbar){b.Size=new Size(102,32);b.Margin=new Padding(1);b.Primary=text=="Save";}
    else if(parent==documentBar){b.Quiet=text!="Pages…";b.Size=new Size(b.Quiet?32:104,34);b.Margin=new Padding(1);}
    else{b.Size=new Size(198,36);b.Margin=new Padding(0,7,0,0);b.Swatch=text.Contains("color");}
    tips.SetToolTip(b,text=="◀"?"Previous page":text=="▶"?"Next page":text=="Fit"?"Fit page":text=="Print"?"Print · Ctrl+P":text=="Save"?"Save · Ctrl+S":text=="Undo"?"Undo · Ctrl+Z":text=="Redo"?"Redo · Ctrl+Shift+Z":text);
@@ -124,15 +128,44 @@ namespace PaperlightNative {
    documentTitle.Text=Path.GetFileName(doc.Output??doc.Input)+(doc.ReadOnly?"   •   Read-only":doc.Dirty?"   •   Unsaved changes":"");pageLabel.Text=(current+1)+" / "+doc.Pages.Count+"    ·    "+Math.Round(zoom*100)+"%";inspectorTitle.Text=selected!=null?selected.Kind=="Image"?"Image & signature":selected.Kind+" properties":tool=="Select"?"Document tools":tool+" tool";status.Text="Page "+(current+1)+" / "+doc.Pages.Count+"   ·   "+Math.Round(zoom*100)+"%   ·   "+tool+(doc.ReadOnly?"   ·   Protected PDF · Read-only":doc.Dirty?"   ·   Unsaved changes":"");Text=Path.GetFileName(doc.Output??doc.Input)+(doc.Dirty?" *":"")+" — Paperlight Native";}
   public void ZoomAt(float factor,Point mouse){if(doc==null)return;CommitText();var at=viewport.PointToClient(canvas.PointToScreen(mouse));float px=mouse.X/zoom,py=mouse.Y/zoom;fit=false;zoom=Math.Max(.1f,Math.Min(4,zoom*factor));LayoutPage(false);viewport.AutoScrollPosition=new Point(Math.Max(0,(int)(px*zoom+PageLeft()-at.X)),Math.Max(0,(int)(py*zoom+24-at.Y)));}
   PointF PointOf(Point p){return new PointF(p.X/zoom,p.Y/zoom);}
+  static bool CanRotate(Mark mark) {
+   return mark!=null&&(mark.Kind=="Image"||mark.Kind=="Rectangle"||mark.Kind=="Ellipse"||mark.Kind=="Line");
+  }
+  float RotationHandleY(Mark mark) {
+   float distance=mark.H/2+24/zoom;
+   double angle=mark.Angle*Math.PI/180;
+   double x=mark.X+mark.W/2+distance*Math.Sin(angle),y=mark.Y+mark.H/2-distance*Math.Cos(angle);
+   float radius=7/zoom;
+   return x<radius||y<radius||x>canvas.Width/zoom-radius||y>canvas.Height/zoom-radius?mark.H+24/zoom:-24/zoom;
+  }
   public void PaintPage(Graphics g){if(raster!=null)g.DrawImage(raster,new Rectangle(0,0,canvas.Width,canvas.Height));if(doc==null)return;
    if(textStart>=0&&textEnd>=0){using(var b=new SolidBrush(Color.FromArgb(85,30,130,230)))for(int i=Math.Min(textStart,textEnd);i<=Math.Max(textStart,textEnd);i++){double l,r,bottom,t;if(Pdf.FPDFText_GetCharBox(textPage,i,out l,out r,out bottom,out t)==0)continue;int x1,y1,x2,y2;Pdf.FPDF_PageToDevice(page,0,0,canvas.Width,canvas.Height,doc.Pages[current].Rotation,l,t,out x1,out y1);Pdf.FPDF_PageToDevice(page,0,0,canvas.Width,canvas.Height,doc.Pages[current].Rotation,r,bottom,out x2,out y2);g.FillRectangle(b,Math.Min(x1,x2),Math.Min(y1,y2),Math.Max(1,Math.Abs(x2-x1)),Math.Max(1,Math.Abs(y2-y1)));}}
    g.ScaleTransform(zoom,zoom);foreach(var m in doc.Pages[current].Marks)if(edit==null||m!=selected)Painting.Draw(g,m);
-   if(selected!=null&&edit==null){var state=g.Save();g.TranslateTransform(selected.X+selected.W/2,selected.Y+selected.H/2);g.RotateTransform(selected.Angle);g.TranslateTransform(-selected.W/2,-selected.H/2);using(var p=new Pen(Color.Teal,1/zoom)){p.DashStyle=DashStyle.Dash;g.DrawRectangle(p,-2,-2,selected.W+4,selected.H+4);}g.FillRectangle(Brushes.Teal,selected.W-4/zoom,selected.H-4/zoom,8/zoom,8/zoom);g.Restore(state);}
+   if(selected!=null&&edit==null){var state=g.Save();g.TranslateTransform(selected.X+selected.W/2,selected.Y+selected.H/2);g.RotateTransform(selected.Angle);g.TranslateTransform(-selected.W/2,-selected.H/2);using(var p=new Pen(Color.Teal,1/zoom)){p.DashStyle=DashStyle.Dash;g.DrawRectangle(p,-2,-2,selected.W+4,selected.H+4);}g.FillRectangle(Brushes.Teal,selected.W-4/zoom,selected.H-4/zoom,8/zoom,8/zoom);
+    if(CanRotate(selected)) {
+     float x=selected.W/2,y=RotationHandleY(selected),radius=6/zoom;
+     using(var pen=new Pen(Color.Teal,1/zoom))g.DrawLine(pen,x,y,x,y<0?0:selected.H);
+     g.FillEllipse(Brushes.White,x-radius,y-radius,2*radius,2*radius);
+     float inset=1/zoom;
+     g.FillEllipse(Brushes.Teal,x-radius+inset,y-radius+inset,2*(radius-inset),2*(radius-inset));
+    }
+    g.Restore(state);
+   }
   }
   void ChooseTool(string value){CommitText();if(doc==null||(doc.ReadOnly&&value!="Select"))return;if(value=="Image"){using(var d=new OpenFileDialog{Filter="Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff"}){if(d.ShowDialog(this)!=DialogResult.OK)return;using(var img=new Bitmap(d.FileName))pendingImage=Painting.Encode(img);}tool="Image";}
    else if(value=="Signature"){using(var d=new Signatures()){if(d.ShowDialog(this)!=DialogResult.OK)return;pendingImage=d.Chosen;}tool="Image";}else tool=value;selected=null;textStart=textEnd=-1;canvas.Cursor=tool=="Select"?Cursors.Default:Cursors.Cross;canvas.Invalidate();UpdateStatus();}
   int CharAt(Point p,bool nearest){if(textPage==IntPtr.Zero)return -1;double x,y;Pdf.FPDF_DeviceToPage(page,0,0,canvas.Width,canvas.Height,doc.Pages[current].Rotation,p.X,p.Y,out x,out y);int index=Pdf.FPDFText_GetCharIndexAtPos(textPage,x,y,3/zoom,3/zoom);if(index>=0||!nearest)return index;double best=double.MaxValue;int n=Pdf.FPDFText_CountChars(textPage);for(int i=0;i<n;i++){double l,r,b,t;if(Pdf.FPDFText_GetCharBox(textPage,i,out l,out r,out b,out t)==0)continue;double dx=Math.Max(l-x,Math.Max(0,x-r)),dy=Math.Max(b-y,Math.Max(0,y-t)),dist=dx*dx+dy*dy;if(dist<best){best=dist;index=i;}}return index;}
   public void PointerDown(MouseEventArgs e){if(e.Button!=MouseButtons.Left||doc==null)return;CommitText();origin=last=PointOf(e.Location);changed=false;textStart=textEnd=-1;
+   if(tool=="Select"&&CanRotate(selected)) {
+    var point=selected.Local(origin);
+    float dx=point.X-selected.W/2,dy=point.Y-RotationHandleY(selected);
+    if(dx*dx+dy*dy<100/(zoom*zoom)) {
+     rotating=true;
+     rotationStart=selected.Angle;
+     canvas.Capture=true;
+     return;
+    }
+   }
    if(tool=="Select"){selected=doc.Pages[current].Marks.LastOrDefault(m=>m.Hit(origin));if(selected!=null){var q=selected.Local(origin);resizing=Math.Abs(q.X-selected.W)<10/zoom&&Math.Abs(q.Y-selected.H)<10/zoom;dragging=!resizing;ReadStyle();}else{textStart=textEnd=CharAt(e.Location,false);selecting=textStart>=0;}}
    else {doc.Before();selected=new Mark{Kind=tool,X=origin.X,Y=origin.Y};ApplyStyle(selected);
     if(tool=="Text"){Painting.Measure(selected);doc.Pages[current].Marks.Add(selected);BeginText();tool="Select";return;}
@@ -143,11 +176,26 @@ namespace PaperlightNative {
    }canvas.Capture=true;canvas.Invalidate();UpdateStatus();
   }
   public void PointerMove(MouseEventArgs e){if(doc==null)return;var p=PointOf(e.Location);if(selecting){textEnd=CharAt(e.Location,true);canvas.Invalidate();return;}if(selected==null)return;
+   if(rotating) {
+    var cx=selected.X+selected.W/2;
+    var cy=selected.Y+selected.H/2;
+    if(Math.Abs(p.X-cx)+Math.Abs(p.Y-cy)<2/zoom)return;
+    if(!changed) {
+     if(Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<1/zoom)return;
+     doc.Before();
+     changed=true;
+    }
+    double angle=rotationStart+(Math.Atan2(p.Y-cy,p.X-cx)-Math.Atan2(origin.Y-cy,origin.X-cx))*180/Math.PI;
+    if((ModifierKeys&Keys.Shift)!=0)angle=Math.Round(angle/15)*15;
+    selected.Angle=(float)((angle+720)%360);
+    canvas.Invalidate();
+    return;
+   }
    if(dragging||resizing){if(!changed&&(Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)>1)){doc.Before();changed=true;}if(changed){if(dragging){selected.X+=p.X-last.X;selected.Y+=p.Y-last.Y;}else {var q=selected.Local(p);float oldW=selected.W,oldH=selected.H;double angle=selected.Angle*Math.PI/180;float ax=selected.X+oldW/2-(float)(oldW/2*Math.Cos(angle)-oldH/2*Math.Sin(angle)),ay=selected.Y+oldH/2-(float)(oldW/2*Math.Sin(angle)+oldH/2*Math.Cos(angle));selected.W=Math.Max(4,q.X);selected.H=Math.Max(4,q.Y);if(selected.Kind=="Text"){selected.Font*=selected.H/oldH;Painting.Measure(selected);}else if((ModifierKeys&Keys.Shift)!=0||selected.Kind=="Image")selected.H=selected.W*oldH/oldW;selected.X=ax+(float)(selected.W/2*Math.Cos(angle)-selected.H/2*Math.Sin(angle))-selected.W/2;selected.Y=ay+(float)(selected.W/2*Math.Sin(angle)+selected.H/2*Math.Cos(angle))-selected.H/2;}}}
    if(drawing){float dx=p.X-origin.X,dy=p.Y-origin.Y;if((ModifierKeys&Keys.Shift)!=0){if(tool=="Line")dy=0;else dy=Math.Sign(dy==0?1:dy)*Math.Abs(dx);}selected.X=Math.Min(origin.X,origin.X+dx);selected.Y=Math.Min(origin.Y,origin.Y+dy);selected.W=Math.Max(1,Math.Abs(dx));selected.H=Math.Max(tool=="Line"?0:1,Math.Abs(dy));if(tool=="Line")selected.Text=dx*dy<0?"up":"";}
    last=p;canvas.Invalidate();
   }
-  public void PointerUp(MouseEventArgs e){if(drawing)tool="Select";dragging=resizing=drawing=selecting=false;canvas.Capture=false;UpdateStatus();}
+  public void PointerUp(MouseEventArgs e){if(drawing)tool="Select";dragging=resizing=rotating=drawing=selecting=false;canvas.Capture=false;UpdateStatus();}
   public void DoubleClickAt(MouseEventArgs e){if(doc==null)return;var p=PointOf(e.Location);selected=doc.Pages[current].Marks.LastOrDefault(m=>m.Hit(p));if(selected!=null&&selected.Kind=="Text"){doc.Before();BeginText();return;}int index=CharAt(e.Location,false);if(index<0)return;textStart=textEnd=index;while(textStart>0&&Word(textStart-1))textStart--;while(textEnd+1<Pdf.FPDFText_CountChars(textPage)&&Word(textEnd+1))textEnd++;canvas.Invalidate();}
   bool Word(int i){uint c=Pdf.FPDFText_GetUnicode(textPage,i);return c<=65535&&(char.IsLetterOrDigit((char)c)||c=='_'||c=='\''||c>=0x590&&c<=0x5ff);}
   void BeginText(){edit=new TextBox{BorderStyle=BorderStyle.None,Multiline=true,Text=selected.Text,AcceptsReturn=true,AcceptsTab=false};canvas.Controls.Add(edit);PositionEditor();edit.TextChanged+=delegate{selected.Text=edit.Text;Painting.Measure(selected);PositionEditor();canvas.Invalidate();UpdateStatus();};edit.KeyDown+=delegate(object s,KeyEventArgs e){if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;CommitText();canvas.Focus();}};edit.Focus();edit.SelectionStart=edit.TextLength;}
@@ -157,7 +205,7 @@ namespace PaperlightNative {
   void Paste(){if(edit!=null){edit.Paste();return;}if(doc==null||doc.ReadOnly)return;string value=Clipboard.ContainsData("Paperlight.Element.v1")?Clipboard.GetData("Paperlight.Element.v1") as string:null;if(string.IsNullOrEmpty(value)){if(Clipboard.ContainsText()){doc.Before();selected=new Mark{Text=Clipboard.GetText(),X=35,Y=35};ApplyStyle(selected);Painting.Measure(selected);doc.Pages[current].Marks.Add(selected);textStart=textEnd=-1;canvas.Invalidate();UpdateStatus();}return;}var m=Json.Read<Mark>(value);doc.Before();m.X+=15;m.Y+=15;doc.Pages[current].Marks.Add(m);selected=m;textStart=textEnd=-1;canvas.Invalidate();UpdateStatus();}
   void DeleteMark(){if(doc==null||selected==null)return;CommitText();doc.Before();doc.Pages[current].Marks.Remove(selected);selected=null;canvas.Invalidate();UpdateStatus();}
   void Undo(bool forward){if(doc==null)return;CommitText();if(doc.Undo(forward))LoadPage();}
-  bool Save(bool saveAs){CommitText();if(doc==null||doc.ReadOnly)return false;string path=doc.Output;if(saveAs||string.IsNullOrEmpty(path)){using(var d=new SaveFileDialog{Filter="PDF documents|*.pdf",DefaultExt="pdf",FileName=Path.GetFileNameWithoutExtension(doc.Output??doc.Input)+ (doc.Output==null?"_edited":"")+".pdf",InitialDirectory=Path.GetDirectoryName(doc.Output??doc.Input)}){if(d.ShowDialog(this)!=DialogResult.OK)return false;path=d.FileName;}}
+  bool Save(bool saveAs){CommitText();if(doc==null||doc.ReadOnly)return false;string path=doc.Output??doc.Input;if(saveAs){using(var d=new SaveFileDialog{Filter="PDF documents|*.pdf",DefaultExt="pdf",FileName=Path.GetFileNameWithoutExtension(path)+ (doc.Output==null?"_edited":"")+".pdf",InitialDirectory=Path.GetDirectoryName(path)}){if(d.ShowDialog(this)!=DialogResult.OK)return false;path=d.FileName;}}
    UseWaitCursor=true;try{doc.Export(path,Enumerable.Range(0,doc.Pages.Count).ToArray());doc.Output=path;doc.Saved=doc.Snapshot();UpdateStatus();return true;}finally{UseWaitCursor=false;}}
   bool MayClose(){CommitText();if(doc==null||!doc.Dirty)return true;var answer=MessageBox.Show(this,"Save changes to this PDF?","Paperlight",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);if(answer==DialogResult.Cancel)return false;if(answer==DialogResult.No)return true;try{return Save(false);}catch(Exception ex){MessageBox.Show(this,ex.Message);return false;}}
   void Print(){
